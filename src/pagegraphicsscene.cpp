@@ -272,13 +272,17 @@ void PageGraphicsScene::insertImageFrame()
 
 // Clears all content and adds one initial page.
 void PageGraphicsScene::clearContent() {
-    // Remove all items from the scene except the cursor
-    QList<QGraphicsItem*> allItems = items();
-    for (QGraphicsItem *item : allItems) {
-        if (item != m_cursorItem) { // Don't remove the cursor item
-            removeItem(item);
-            delete item;
+    // Remove all items from the scene except the cursor. Only the top level items are
+    // deleted here, because they delete their children themselves.
+    QList<QGraphicsItem*> topLevelItems;
+    for (QGraphicsItem *item : items()) {
+        if (item != m_cursorItem && !item->parentItem()) {
+            topLevelItems.append(item);
         }
+    }
+    for (QGraphicsItem *item : topLevelItems) {
+        removeItem(item);
+        delete item;
     }
     m_pages.clear(); // Clear the list of page rectangles
     addA4Page(); // Add one initial page
