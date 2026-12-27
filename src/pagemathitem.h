@@ -60,7 +60,7 @@ public:
     bool isEditing() const { return m_isEditing; }
     bool showStructure() const { return m_showStructure; }
     bool getIsInDiagramTitle() const { return m_isInDiagramTitle; }
-    void setIsInDiagramTitle (bool b) { m_isInDiagramTitle = b; }
+    void setIsInDiagramTitle (bool b) { m_isInDiagramTitle = b; setFlag(ItemIsSelectable, !b); }
     
     QJsonObject toJson() const;
     static PageMathItem* fromJson(const QJsonObject& json, Data* d, QGraphicsItem* parent = nullptr);

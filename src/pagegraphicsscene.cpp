@@ -453,7 +453,8 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
         return;
     }
     
-    if (keyEvent->key() == Qt::Key_Delete && !focusItem()) {
+    // A clicked diagram has the focus itself, but does not edit any text, so it can be deleted
+    if (keyEvent->key() == Qt::Key_Delete && (!focusItem() || dynamic_cast<PageDiagramItem*>(focusItem()))) {
         if (shiftPressed) {
             keyEvent->accept();
         } else {
