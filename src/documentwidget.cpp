@@ -374,6 +374,12 @@ bool DocumentWidget::exportPDF(const QString &filePath) {
         return false;
     }
     
+    // Without focus, neither the cursor of the scene nor the cursor and the highlighting
+    // of an edited item are drawn. This is the same as switching to another window.
+    const bool hadFocus = m_graphicsScene->hasFocus();
+    QFocusEvent focusOut(QEvent::FocusOut);
+    QCoreApplication::sendEvent(m_graphicsScene, &focusOut);
+    
     /*
      * Save the current selection because exporting should not change
      * the user's selection state.
@@ -419,6 +425,11 @@ bool DocumentWidget::exportPDF(const QString &filePath) {
     for (QGraphicsItem *item : selectedItems) {
         if (item)
             item->setSelected(true);
+    }
+    
+    if (hadFocus) {
+        QFocusEvent focusIn(QEvent::FocusIn);
+        QCoreApplication::sendEvent(m_graphicsScene, &focusIn);
     }
     
     qDebug() << "DocumentWidget exportPDF: Successfully exported" << filePath;
