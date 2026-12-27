@@ -53,6 +53,9 @@ public:
     MathEdit* getMathLeaf() const { return m_mathLeaf; }
     MathEdit* rootMathLeaf() const { return m_mathLeaf; }
     void compute();
+    // Has to be called before the bounding rectangle of the root MathEdit changes,
+    // because boundingRect() depends on it (prepareGeometryChange() is protected)
+    void rootGeometryAboutToChange() { prepareGeometryChange(); }
     
     bool isEditing() const { return m_isEditing; }
     bool showStructure() const { return m_showStructure; }

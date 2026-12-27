@@ -249,6 +249,8 @@ void MathEdit::updateBoundingRect()
     if (h < maxY-minY) h = maxY-minY;
     if (w < 0.25*fm.height()) w = 0.25*fm.height();
     QRectF rect(0.0, minY, w, h);
+    if (m_parentPageMathItem && parentObject() == m_parentPageMathItem)
+        m_parentPageMathItem->rootGeometryAboutToChange();
     prepareGeometryChange();
     m_boundingRectangle = rect;
     notifyParentSizeChange();
