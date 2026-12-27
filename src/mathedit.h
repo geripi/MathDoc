@@ -231,6 +231,7 @@ private:
     QString m_result = QString("");
     MathEdit *m_unit = nullptr;
     bool m_isUsedAsUnit = false;
+    bool m_hideIfEmpty = false; // For the unit of a result that has no unit
     
     MathEdit *m_cashedChild = nullptr;
     

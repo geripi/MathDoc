@@ -20,6 +20,7 @@
 #include "pagemathitem.h"
 
 #include <iostream>
+#include <algorithm>
 #include <QFontMetricsF>
 #include <QTextLayout>
 #include <QGraphicsScene>
@@ -84,7 +85,7 @@ void MathEdit::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, 
     } else {
         if(m_content.isEmpty()) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(Qt::gray);
+            painter->setBrush(m_hideIfEmpty ? Qt::NoBrush : QBrush(Qt::gray));
             painter->drawRect(m_boundingRectangle);
         } else {
             painter->setPen(Qt::NoPen);
@@ -621,15 +622,20 @@ void MathEdit::compute(const MathVariable& boolMask) {
         if (isResult) {
             if (!m_unit) m_unit = new MathEdit(getData(), getParentPageMathItem(), this);
             m_unit->setIsUsedAsUnit(true);
+            m_unit->m_hideIfEmpty = false;
             
             if (!(getValue().isEmpty() || m_result == "UNDEFINED")) {
                 m_result = resultString(true);
+                const QList<qreal> exponents = getValue().unit();
+                m_unit->m_hideIfEmpty = std::all_of(exponents.cbegin(), exponents.cend(),
+                                                    [](qreal exponent) { return exponent == 0.0; });
             } else {
                 m_mathError = tr("ERROR: Undefined variable '%1'.").arg(getContent());
                 getParentPageMathItem()->addErrorMessage(m_mathError);
                 m_value.clear();
                 m_result = "UNDEFINED";
             }
+            m_unit->update();
         } else {
             if (m_unit) {
                 m_unit->deleteLater();
