@@ -32,7 +32,9 @@ public:
     const QImage &image() const;
     
     // JSON serialization
-    QJsonObject toJson() const;
+    // Encoding the image is slow, withImage = false leaves it out (see encodeImage())
+    QJsonObject toJson(bool withImage = true) const;
+    static QString encodeImage(const QImage &image);
     bool fromJson(const QJsonObject &object);
     
     // QGraphicsItem

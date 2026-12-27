@@ -534,7 +534,7 @@ void PageImageItem::finishInteraction()
     update();
 }
 
-QJsonObject PageImageItem::toJson() const
+QJsonObject PageImageItem::toJson(bool withImage) const
 {
     QJsonObject object;
     
@@ -553,21 +553,26 @@ QJsonObject PageImageItem::toJson() const
     // Image
     if (!m_image.isNull())
     {
-        QByteArray imageData;
-        
-        QBuffer buffer(&imageData);
-        buffer.open(QIODevice::WriteOnly);
-        
-        // PNG is used for serialization because it is lossless
-        // and universally supported by Qt.
-        m_image.save(&buffer, "PNG");
-        
         object["imageFormat"] = "png";
-        object["image"] =
-        QString::fromLatin1(imageData.toBase64());
+        if (withImage)
+            object["image"] = encodeImage(m_image);
     }
     
     return object;
+}
+
+QString PageImageItem::encodeImage(const QImage &image)
+{
+    QByteArray imageData;
+    
+    QBuffer buffer(&imageData);
+    buffer.open(QIODevice::WriteOnly);
+    
+    // PNG is used for serialization because it is lossless
+    // and universally supported by Qt.
+    image.save(&buffer, "PNG");
+    
+    return QString::fromLatin1(imageData.toBase64());
 }
 
 bool PageImageItem::fromJson(const QJsonObject &object)

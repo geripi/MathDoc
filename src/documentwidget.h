@@ -27,6 +27,9 @@
 #include <QJsonObject>   // For JSON objects
 #include <QJsonArray>    // For JSON arrays
 #include <QJsonValue>    // For JSON values
+#include <QHash>
+#include <QStringList>
+#include <QThreadPool>
 
 #include "pagegraphicsview.h" // Include our new graphics view
 #include "pagegraphicsscene.h" // Include our new graphics scene
@@ -44,6 +47,8 @@ class DocumentWidget : public QWidget {
 public:
     // Constructor: Takes the MainWindow, a parent widget and an optional file path.
     explicit DocumentWidget(MainWindow *mainWindow, QWidget *parent = nullptr, const QString &filePath = QString());
+    // Removes the autosave copies. They only remain if the application crashes.
+    ~DocumentWidget() override;
 
     // Returns the current file path of the document.
     QString filePath() const { return m_filePath; }
@@ -79,6 +84,8 @@ private slots:
     // Slot to handle changes in actual document content items.
     void onDocumentContentItemsChanged();
     void onCursorMoved(const QPointF &newCursorPos, qreal cursorHeight);
+    // Writes a copy of the document next to its file, without changing the file itself.
+    void autosave();
     
 private:
     MainWindow *m_MainWindow;
@@ -89,6 +96,18 @@ private:
     bool m_isSaving = false;            // Flag to indicate if a save operation is in progress
     Data *m_data;
     
+    static constexpr int AUTOSAVE_INTERVAL_MS = 60 * 1000;
+    static constexpr int AUTOSAVE_MAX_COPIES = 10;
+    
+    bool m_changedSinceAutosave = false;
+    QThreadPool m_autosavePool;                 // Runs one autosave at a time in the background
+    // Only used by the background thread while it is running
+    QStringList m_autosaveFiles;                // Existing copies, oldest first
+    QHash<qint64, QString> m_autosaveImages;    // Encoded images by QImage::cacheKey()
+    
+    // Serializes all frames, the images are the last ones in the array.
+    QJsonArray framesToJson(bool withImages) const;
+    void onAutosaveFailed(const QString &error);
 };
 
 #endif // DOCUMENTWIDGET_H

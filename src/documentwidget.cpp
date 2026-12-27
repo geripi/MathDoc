@@ -29,6 +29,9 @@
 #include <QPageLayout>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QDateTime>
+#include <QStatusBar>
+#include <QTimer>
 
 // Constructor for DocumentWidget.
 DocumentWidget::DocumentWidget(MainWindow *mainWindow, QWidget *parent, const QString &filePath)
@@ -57,7 +60,19 @@ DocumentWidget::DocumentWidget(MainWindow *mainWindow, QWidget *parent, const QS
     // Connect the cursorMoved signal from the scene to a slot in DocumentWidget
     connect(m_graphicsScene, &PageGraphicsScene::cursorMoved,
         this, &DocumentWidget::onCursorMoved);
+    
+    m_autosavePool.setMaxThreadCount(1);
+    QTimer *autosaveTimer = new QTimer(this);
+    connect(autosaveTimer, &QTimer::timeout, this, &DocumentWidget::autosave);
+    autosaveTimer->start(AUTOSAVE_INTERVAL_MS);
     qDebug() << "DocumentWidget constructor:" << this << "Path:" << m_filePath << "Modified:" << isModified();
+}
+
+DocumentWidget::~DocumentWidget() {
+    m_autosavePool.waitForDone();
+    for (const QString &file : std::as_const(m_autosaveFiles)) {
+        QFile::remove(file);
+    }
 }
 
 // Returns true if the document has been modified since the last save.
@@ -78,6 +93,7 @@ void DocumentWidget::setFilePath(const QString &path) {
 
 // Clears the modified flag of the document.
 void DocumentWidget::setModified(bool modified) {
+    if (modified) m_changedSinceAutosave = true;
     if (m_isModified != modified) { // Only emit if state actually changes
         m_isModified = modified; // Set the internal flag
         // Emit the contentModified signal to notify parent widgets (e.g., MdiTabbedDocumentArea)
@@ -109,23 +125,7 @@ bool DocumentWidget::save() {
     
     // Serialize document content to JSON
     QJsonObject docObject;
-    QJsonArray framesArray;
-    // Iterate through all PageTextItems in the scene and serialize their properties
-    for (PageTextItem* frame : m_graphicsScene->textFrames()) {
-        framesArray.append(frame->toJson());
-    }
-    for (PageMathItem* frame : m_graphicsScene->mathFrames()) {
-        if (!frame->getIsInDiagramTitle()) {
-            framesArray.append(frame->toJson());
-        }
-    }
-    for (PageDiagramItem* frame : m_graphicsScene->diagramFrames()) {
-        framesArray.append(frame->toJson());
-    }
-    for (PageImageItem* frame : m_graphicsScene->imageFrames()) {
-        framesArray.append(frame->toJson());
-    }
-    docObject["frames"] = framesArray;
+    docObject["frames"] = framesToJson(true);
     
     QJsonDocument jsonDoc(docObject);
     QByteArray jsonData = jsonDoc.toJson(QJsonDocument::Indented);
@@ -152,6 +152,86 @@ bool DocumentWidget::save() {
     qDebug() << "DocumentWidget save: Setting m_isSaving to false.";
     qDebug() << "DocumentWidget save: Successfully saved" << m_filePath << "Modified:" << isModified();
     return true;
+}
+
+QJsonArray DocumentWidget::framesToJson(bool withImages) const {
+    QJsonArray framesArray;
+    // Iterate through all PageTextItems in the scene and serialize their properties
+    for (PageTextItem* frame : m_graphicsScene->textFrames()) {
+        framesArray.append(frame->toJson());
+    }
+    for (PageMathItem* frame : m_graphicsScene->mathFrames()) {
+        if (!frame->getIsInDiagramTitle()) {
+            framesArray.append(frame->toJson());
+        }
+    }
+    for (PageDiagramItem* frame : m_graphicsScene->diagramFrames()) {
+        framesArray.append(frame->toJson());
+    }
+    for (PageImageItem* frame : m_graphicsScene->imageFrames()) {
+        framesArray.append(frame->toJson(withImages));
+    }
+    return framesArray;
+}
+
+void DocumentWidget::autosave() {
+    // A document without a file has no place for the copies yet. If the last autosave
+    // is still being written (e.g. on a slow network drive), try again next time.
+    if (!m_changedSinceAutosave || m_filePath.isEmpty() || m_autosavePool.activeThreadCount() > 0) return;
+    m_changedSinceAutosave = false;
+    
+    const QFileInfo info(m_filePath);
+    const QString copyPath = info.absolutePath() + "/" + info.completeBaseName() + ".autosave-"
+        + QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss") + ".mad";
+    
+    // The items may only be read here in the GUI thread. This takes less than a millisecond,
+    // everything slow (encoding images, writing) is done in the background.
+    const QJsonArray frames = framesToJson(false);
+    QList<QImage> images;
+    for (PageImageItem *item : m_graphicsScene->imageFrames()) {
+        images.append(item->image());
+    }
+    
+    m_autosavePool.start([this, copyPath, frames, images]() {
+        QJsonArray framesArray = frames;
+        QHash<qint64, QString> encodedImages;
+        const qsizetype firstImage = framesArray.size() - images.size();
+        for (qsizetype i = 0; i < images.size(); ++i) {
+            const QImage &image = images.at(i);
+            if (image.isNull()) continue;
+            QString encoded = m_autosaveImages.value(image.cacheKey());
+            if (encoded.isEmpty()) encoded = PageImageItem::encodeImage(image);
+            encodedImages.insert(image.cacheKey(), encoded);
+            
+            QJsonObject frame = framesArray.at(firstImage + i).toObject();
+            frame["image"] = encoded;
+            framesArray.replace(firstImage + i, frame);
+        }
+        m_autosaveImages = encodedImages;
+        
+        QJsonObject docObject;
+        docObject["frames"] = framesArray;
+        const QByteArray jsonData = QJsonDocument(docObject).toJson(QJsonDocument::Indented);
+        
+        QSaveFile file(copyPath);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)
+            || file.write(jsonData) != jsonData.size() || !file.commit()) {
+            const QString error = file.errorString();
+            QMetaObject::invokeMethod(this, [this, error]() { onAutosaveFailed(error); }, Qt::QueuedConnection);
+            return;
+        }
+        
+        // Old copies are only removed after the new one has been written successfully
+        m_autosaveFiles.append(copyPath);
+        while (m_autosaveFiles.size() > AUTOSAVE_MAX_COPIES) {
+            QFile::remove(m_autosaveFiles.takeFirst());
+        }
+    });
+}
+
+void DocumentWidget::onAutosaveFailed(const QString &error) {
+    m_changedSinceAutosave = true; // Try again next time
+    m_MainWindow->statusBar()->showMessage(tr("Autosave failed: %1").arg(error), 10000);
 }
 
 // Exports the document as PDF.
@@ -344,6 +424,7 @@ bool DocumentWidget::load() {
     m_graphicsScene->compute();
     
     setModified(false); // Clear the modified flag after loading
+    m_changedSinceAutosave = false;
     qDebug() << "DocumentWidget load: Successfully loaded" << m_filePath << "Modified:" << isModified();
     
     m_graphicsScene->clearSelection();
