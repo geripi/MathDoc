@@ -84,6 +84,7 @@ DocumentWidget* MdiTabbedDocumentArea::openDocument(const QString &filePath) {
     if (docWidget->load()) {
         addDocumentTab(docWidget);
         m_tabWidget->setCurrentWidget(docWidget);
+        docWidget->checkForLeftoverCopies();
         qDebug() << "MdiTabbedDocumentArea: Opened document:" << fileName;
         return docWidget;
     } else {

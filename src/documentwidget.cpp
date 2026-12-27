@@ -32,6 +32,11 @@
 #include <QDateTime>
 #include <QStatusBar>
 #include <QTimer>
+#include <QApplication>
+#include <QDir>
+#include <QLocale>
+#include <QPushButton>
+#include <QRegularExpression>
 
 // Constructor for DocumentWidget.
 DocumentWidget::DocumentWidget(MainWindow *mainWindow, QWidget *parent, const QString &filePath)
@@ -234,6 +239,66 @@ void DocumentWidget::onAutosaveFailed(const QString &error) {
     m_MainWindow->statusBar()->showMessage(tr("Autosave failed: %1").arg(error), 10000);
 }
 
+QStringList DocumentWidget::leftoverCopies() const {
+    // The copies of a document that is open in another partition are still in use
+    const QWidgetList widgets = QApplication::allWidgets();
+    for (QWidget *widget : widgets) {
+        DocumentWidget *other = qobject_cast<DocumentWidget*>(widget);
+        if (other && other != this && !other->filePath().isEmpty()
+            && QFileInfo(other->filePath()) == QFileInfo(m_filePath)) return {};
+    }
+    
+    const QFileInfo info(m_filePath);
+    const QRegularExpression pattern(QRegularExpression::anchoredPattern(
+        QRegularExpression::escape(info.completeBaseName())
+        + "\\.autosave-\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}\\.mad"));
+    
+    const QDir dir = info.absoluteDir();
+    QStringList copies;
+    for (const QString &name : dir.entryList(QDir::Files, QDir::Name)) {
+        if (pattern.match(name).hasMatch()) copies.append(dir.absoluteFilePath(name));
+    }
+    return copies;
+}
+
+void DocumentWidget::checkForLeftoverCopies() {
+    const QStringList copies = leftoverCopies();
+    if (copies.isEmpty()) return;
+    
+    const QFileInfo file(m_filePath);
+    const QFileInfo newest(copies.last());
+    const bool copyIsNewer = newest.lastModified() > file.lastModified();
+    auto timeText = [](const QFileInfo &info) {
+        return QLocale().toString(info.lastModified(), QLocale::ShortFormat);
+    };
+    
+    QMessageBox box(QMessageBox::Question, "MathDoc",
+                    tr("There are autosaved copies of \"%1\". MathDoc was probably not closed normally.")
+                        .arg(file.fileName()),
+                    QMessageBox::NoButton, this);
+    box.setInformativeText(tr("Newest copy: %1\nFile last saved: %2\n\n%3")
+        .arg(timeText(newest), timeText(file),
+             copyIsNewer ? tr("Do you want to restore the newest copy? The file itself only changes when you save.")
+                         : tr("The file is newer than the copies, so you probably do not need them.")));
+    QPushButton *restoreButton = box.addButton(tr("Restore"), QMessageBox::AcceptRole);
+    QPushButton *deleteButton = box.addButton(tr("Delete copies"), QMessageBox::DestructiveRole);
+    QPushButton *laterButton = box.addButton(tr("Not now"), QMessageBox::RejectRole);
+    box.setDefaultButton(copyIsNewer ? restoreButton : laterButton);
+    box.setEscapeButton(laterButton);
+    box.exec();
+    
+    if (box.clickedButton() == deleteButton) {
+        for (const QString &copy : copies) {
+            QFile::remove(copy);
+        }
+    } else if (box.clickedButton() == restoreButton && load(copies.last())) {
+        setModified(true); // The restored content is not in the file yet
+        // From now on the copies are treated like those of this session
+        m_autosavePool.waitForDone();
+        m_autosaveFiles = copies + m_autosaveFiles;
+    }
+}
+
 // Exports the document as PDF.
 bool DocumentWidget::exportPDF(const QString &filePath) {
     if (filePath.isEmpty()) {
@@ -300,18 +365,19 @@ bool DocumentWidget::exportPDF(const QString &filePath) {
     return true;
 }
 // Loads the document from its current file path.
-bool DocumentWidget::load() {
+bool DocumentWidget::load(const QString &sourcePath) {
     if (m_filePath.isEmpty()) {
         qDebug() << "DocumentWidget load: No file path set for" << this;
         return false;
     }
 
-    QFile file(m_filePath);
+    const QString path = sourcePath.isEmpty() ? m_filePath : sourcePath;
+    QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         QMessageBox::warning(this, "MathDoc",
                              QString("Could not read file %1:\n%2")
-                                 .arg(m_filePath, file.errorString()));
-        qDebug() << "DocumentWidget load: Failed to open file" << m_filePath << ":" << file.errorString();
+                                 .arg(path, file.errorString()));
+        qDebug() << "DocumentWidget load: Failed to open file" << path << ":" << file.errorString();
         return false;
     }
 
@@ -324,16 +390,16 @@ bool DocumentWidget::load() {
     if (parseError.error != QJsonParseError::NoError) {
         QMessageBox::warning(this, "MathDoc",
                              QString("Error parsing document %1:\n%2")
-                                 .arg(m_filePath, parseError.errorString()));
-        qDebug() << "DocumentWidget load: JSON parse error for" << m_filePath << ":" << parseError.errorString();
+                                 .arg(path, parseError.errorString()));
+        qDebug() << "DocumentWidget load: JSON parse error for" << path << ":" << parseError.errorString();
         return false;
     }
 
     if (!jsonDoc.isObject()) {
         QMessageBox::warning(this, "MathDoc",
                              QString("Invalid document format for %1: Expected JSON object.")
-                                 .arg(m_filePath));
-        qDebug() << "DocumentWidget load: Invalid JSON format for" << m_filePath;
+                                 .arg(path));
+        qDebug() << "DocumentWidget load: Invalid JSON format for" << path;
         return false;
     }
 

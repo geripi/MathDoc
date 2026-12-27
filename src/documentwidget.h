@@ -47,7 +47,8 @@ class DocumentWidget : public QWidget {
 public:
     // Constructor: Takes the MainWindow, a parent widget and an optional file path.
     explicit DocumentWidget(MainWindow *mainWindow, QWidget *parent = nullptr, const QString &filePath = QString());
-    // Removes the autosave copies. They only remain if the application crashes.
+    // Removes the autosave copies. They only remain if the application crashes,
+    // see checkForLeftoverCopies().
     ~DocumentWidget() override;
 
     // Returns the current file path of the document.
@@ -64,9 +65,13 @@ public:
     bool save();
     bool exportPDF(const QString &filePath);
     
-    // Loads the document from its current file path.
+    // Loads the document from its current file path, or the content of another file
+    // (an autosave copy) without changing the path.
     // Returns true on success, false otherwise.
-    bool load();
+    bool load(const QString &sourcePath = QString());
+    
+    // Asks what to do with autosave copies that were left behind by a crash.
+    void checkForLeftoverCopies();
 
     // Clears the modified flag of the document.
     void setModified(bool modified); // Sets internal flag
@@ -108,6 +113,7 @@ private:
     // Serializes all frames, the images are the last ones in the array.
     QJsonArray framesToJson(bool withImages) const;
     void onAutosaveFailed(const QString &error);
+    QStringList leftoverCopies() const;         // Oldest first
 };
 
 #endif // DOCUMENTWIDGET_H
