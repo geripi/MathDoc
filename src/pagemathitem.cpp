@@ -18,6 +18,7 @@
 
 #include "mainwindow.h"
 #include "pagemathitem.h"
+#include "pagegraphicsscene.h"
 #include "matheditfactory.h"
 //#include "mathleafedit.h"
 #include "mathedit.h"
@@ -254,6 +255,9 @@ void PageMathItem::hoverMoveEvent(QGraphicsSceneHoverEvent *event) {
 
 // Override itemChange to emit itemDataChanged when position changes
 QVariant PageMathItem::itemChange(GraphicsItemChange change, const QVariant &value) {
+    if (change == ItemPositionChange) {
+        return PageGraphicsScene::snappedPosition(this, value.toPointF());
+    }
     if (change == ItemPositionHasChanged || change == ItemTransformHasChanged) {
         qDebug() << "PageMathItem: Position/Transform changed. Emitting itemDataChanged.";
         emit itemDataChanged();

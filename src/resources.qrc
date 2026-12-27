@@ -38,6 +38,8 @@ along with this program. If not, see https://www.gnu.org/licenses/.
     <file>icons/mathdoc_splash.png</file>
     <file>icons/warnings.png</file>
     <file>icons/structure.png</file>
+    <file>icons/snap_grid.png</file>
+    <file>icons/align_grid.png</file>
     <file>icons/toPDF.png</file>
     <file>icons/info.png</file>
  </qresource>

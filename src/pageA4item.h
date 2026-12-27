@@ -19,11 +19,14 @@
 #define PAGEA4ITEM_H
 
 #include <QGraphicsRectItem> // Required for QGraphicsRectItem
+#include <QPainter>
+#include <QPen>
 
 /**
  * @brief The PageA4Item class represents a single A4 page within the QGraphicsScene.
-    // No additional functionality added, this is just a branch class to distinguish
-    // between different types of QGraphicsRectItem (page background, image, ...)
+    // This is a branch class to distinguish between different types of
+    // QGraphicsRectItem (page background, image, ...). It can also show a grid.
+    // As the pages are hidden when exporting a PDF, the grid is never exported.
  */
 class PageA4Item : public QGraphicsRectItem
 {
@@ -42,6 +45,28 @@ public:
         
     enum { Type = UserType + 1 }; // unique per subclass
     int type() const override { return Type; }
+    
+    // Distance of the grid lines, 0 hides the grid
+    void setGridSize(qreal size) { m_gridSize = size; update(); }
+    
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget = nullptr) override {
+        QGraphicsRectItem::paint(painter, option, widget);
+        if (m_gridSize <= 0.0) return;
+        
+        const QRectF page = rect();
+        painter->setPen(QPen(QColor(215, 222, 230), 0)); // Width 0 is one pixel at every zoom level
+        for (int i = 1; i * m_gridSize < page.width(); ++i) {
+            const qreal x = page.left() + i * m_gridSize;
+            painter->drawLine(QPointF(x, page.top()), QPointF(x, page.bottom()));
+        }
+        for (int i = 1; i * m_gridSize < page.height(); ++i) {
+            const qreal y = page.top() + i * m_gridSize;
+            painter->drawLine(QPointF(page.left(), y), QPointF(page.right(), y));
+        }
+    }
+    
+private:
+    qreal m_gridSize = 0.0;
 };
 
 #endif // PAGEA4ITEM_H

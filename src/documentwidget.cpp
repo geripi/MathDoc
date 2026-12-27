@@ -239,6 +239,55 @@ void DocumentWidget::onAutosaveFailed(const QString &error) {
     m_MainWindow->statusBar()->showMessage(tr("Autosave failed: %1").arg(error), 10000);
 }
 
+QHash<PageMathItem*, QString> DocumentWidget::formulaResults() const {
+    QHash<PageMathItem*, QString> results;
+    for (PageMathItem *item : m_graphicsScene->mathFrames()) {
+        const MathVariable value = item->rootMathLeaf()->getValue();
+        QString text = item->rootMathLeaf()->getResult() + value.unitString();
+        for (qreal number : value.values()) {
+            text += " " + QString::number(number, 'g', 12);
+        }
+        results.insert(item, text);
+    }
+    return results;
+}
+
+qsizetype DocumentWidget::alignToGrid() {
+    const bool wasModified = isModified();
+    m_graphicsScene->compute();
+    const QHash<PageMathItem*, QString> oldResults = formulaResults();
+    
+    const QHash<QGraphicsItem*, QPointF> oldPositions = m_graphicsScene->alignToGrid();
+    if (oldPositions.isEmpty()) return 0;
+    
+    // Formulas are computed from top to bottom and from left to right,
+    // so moving them can change the results.
+    m_graphicsScene->compute();
+    const QHash<PageMathItem*, QString> newResults = formulaResults();
+    int changedResults = 0;
+    for (auto it = newResults.constBegin(); it != newResults.constEnd(); ++it) {
+        if (oldResults.value(it.key()) != it.value()) ++changedResults;
+    }
+    if (changedResults == 0) return oldPositions.size();
+    
+    QMessageBox box(QMessageBox::Warning, "MathDoc",
+                    tr("Aligning the items changed the results of %1 formulas.").arg(changedResults),
+                    QMessageBox::NoButton, this);
+    box.setInformativeText(tr("Formulas are computed from top to bottom and from left to right. "
+                              "Some of them are now computed in a different order."));
+    QPushButton *undoButton = box.addButton(tr("Undo"), QMessageBox::RejectRole);
+    box.addButton(tr("Keep"), QMessageBox::AcceptRole);
+    box.setDefaultButton(undoButton);
+    box.setEscapeButton(undoButton);
+    box.exec();
+    if (box.clickedButton() != undoButton) return oldPositions.size();
+    
+    m_graphicsScene->restorePositions(oldPositions);
+    m_graphicsScene->compute();
+    setModified(wasModified);
+    return 0;
+}
+
 QStringList DocumentWidget::leftoverCopies() const {
     // The copies of a document that is open in another partition are still in use
     const QWidgetList widgets = QApplication::allWidgets();

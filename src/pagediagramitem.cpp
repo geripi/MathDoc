@@ -1,4 +1,5 @@
 #include "pagediagramitem.h"
+#include "pagegraphicsscene.h"
 #include "diagramtitle.h"
 #include "helpers.h"
 
@@ -797,6 +798,9 @@ void PageDiagramItem::mousePressEvent(QGraphicsSceneMouseEvent *event) {
 }
 
 QVariant PageDiagramItem::itemChange(GraphicsItemChange change, const QVariant &value) {
+    if (change == ItemPositionChange) {
+        return PageGraphicsScene::snappedPosition(this, value.toPointF());
+    }
     if (change == ItemPositionHasChanged || change == ItemTransformHasChanged) {
         emit itemDataChanged();
     }

@@ -1,4 +1,5 @@
 #include "pageimageitem.h"
+#include "pagegraphicsscene.h"
 
 #include <QBuffer>
 #include <QByteArray>
@@ -282,6 +283,15 @@ PageImageItem::handleAt(const QPointF &pos) const
     }
     
     return Handle::None;
+}
+
+QVariant PageImageItem::itemChange(GraphicsItemChange change, const QVariant &value)
+{
+    // Resizing also changes the position to keep the opposite corner in place, this must not snap
+    if (change == ItemPositionChange && m_activeHandle == Handle::None) {
+        return PageGraphicsScene::snappedPosition(this, value.toPointF());
+    }
+    return QGraphicsObject::itemChange(change, value);
 }
 
 void PageImageItem::mousePressEvent(QGraphicsSceneMouseEvent *event)

@@ -148,11 +148,22 @@ void MainWindow::createActions() {
     connect(m_toggleWarningsAct, &QAction::triggered, this, &MainWindow::toggleWarningsDisplay);
     
     // Toggle Structure Action
-    m_toggleStructureAct = new QAction(QIcon(":/icons/structure.png"), tr("&Display Math Warnings"), this);
+    m_toggleStructureAct = new QAction(QIcon(":/icons/structure.png"), tr("&Display formula structure"), this);
     m_toggleStructureAct->setCheckable(true); // <--- IMPORTANT: Makes it a toggle button
     m_toggleStructureAct->setChecked(m_showMathStructure); // Set initial state
-    m_toggleStructureAct->setStatusTip(tr("Toggle the display of warning statuses for Math items."));
+    m_toggleStructureAct->setStatusTip(tr("Toggle the display of the internal structure of the formulas."));
     connect(m_toggleStructureAct, &QAction::triggered, this, &MainWindow::toggleStructureDisplay);
+    
+    // Grid Actions
+    m_snapToGridAct = new QAction(QIcon(":/icons/snap_grid.png"), tr("&Snap to Grid"), this);
+    m_snapToGridAct->setCheckable(true);
+    m_snapToGridAct->setChecked(m_snapToGrid);
+    m_snapToGridAct->setStatusTip(tr("Show a 5 mm grid and snap items to it when they are moved or inserted"));
+    connect(m_snapToGridAct, &QAction::triggered, this, &MainWindow::toggleSnapToGrid);
+    
+    m_alignToGridAct = new QAction(QIcon(":/icons/align_grid.png"), tr("&Align to Grid"), this);
+    m_alignToGridAct->setStatusTip(tr("Align the selected items to the 5 mm grid, or all items if none is selected"));
+    connect(m_alignToGridAct, &QAction::triggered, this, &MainWindow::alignToGrid);
     
     // New Text Formatting Actions
     m_formatStandardAct = new QAction(tr("Standard"), this);
@@ -221,6 +232,9 @@ void MainWindow::createMenus() {
     QMenu *editMenu = menuBar()->addMenu(tr("&Edit"));
     editMenu->addAction(m_copyAct);
     editMenu->addAction(m_pasteAct);
+    editMenu->addSeparator();
+    editMenu->addAction(m_snapToGridAct);
+    editMenu->addAction(m_alignToGridAct);
     
     QMenu *formatMenu = menuBar()->addMenu(tr("F&ormat"));
     formatMenu->addAction(m_toggleWarningsAct); 
@@ -282,6 +296,9 @@ void MainWindow::createToolBar() {
     
     editToolBar->addAction(m_toggleWarningsAct);
     editToolBar->addAction(m_toggleStructureAct);
+    
+    editToolBar->addAction(m_snapToGridAct);
+    editToolBar->addAction(m_alignToGridAct);
     
     // --- START: MODIFIED Format Toolbar Creation ---
     QToolBar *formatToolBar = addToolBar(tr("Format"));
@@ -816,6 +833,28 @@ void MainWindow::toggleInfoDisplay(bool checked) {
     m_keyInfoDock->setVisible(checked);
 }
 
+void MainWindow::toggleSnapToGrid(bool checked) {
+    m_snapToGrid = checked;
+    // Show or hide the grid in all documents, including those in background tabs
+    const QList<DocumentWidget*> documents = m_mdiArea->findChildren<DocumentWidget*>();
+    for (DocumentWidget *doc : documents) {
+        if (auto *scene = qobject_cast<PageGraphicsScene*>(doc->graphicsView()->scene())) {
+            scene->updateGrid();
+        }
+    }
+    statusBar()->showMessage(checked ? tr("Items snap to the 5 mm grid") : tr("Items can be moved freely"), 3000);
+}
+
+void MainWindow::alignToGrid() {
+    MdiTabbedDocumentArea *activeMdi = activeMdiTabbedArea();
+    DocumentWidget *doc = activeMdi ? activeMdi->currentDocument() : nullptr;
+    if (!doc) return;
+    
+    const qsizetype count = doc->alignToGrid();
+    updateUi();
+    statusBar()->showMessage(tr("%1 items aligned to the 5 mm grid").arg(count), 3000);
+}
+
 // Updates the enabled/disabled state of UI actions.
 void MainWindow::updateUi() {
     MdiTabbedDocumentArea *activeMdi = activeMdiTabbedArea();
@@ -828,6 +867,7 @@ void MainWindow::updateUi() {
     m_saveDocumentAct->setEnabled(hasActiveDocument && isDocumentModified); // Only enable if document is active AND modified
     m_saveDocumentAsAct->setEnabled(hasActiveDocument); // Enable if any document is active
     m_closeDocumentAct->setEnabled(hasActiveDocument);
+    m_alignToGridAct->setEnabled(hasActiveDocument);
     m_closeWindowAct->setEnabled(hasActiveMdi);
     
     // Enable Tile/Cascade only if there's more than one sub-window

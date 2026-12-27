@@ -21,6 +21,7 @@
 #include <QPen>
 #include <QGraphicsTextItem>
 #include <QTimer>
+#include <cmath>
 #include <QApplication> // For QApplication::keyboardModifiers()
 #include <QFont>
 #include <algorithm>
@@ -73,11 +74,207 @@ void PageGraphicsScene::addA4Page()
     rect->setPen(QPen(Qt::black));
     rect->setBrush(Qt::white);
     rect->setZValue(-1); // Draw pages behind other content
+    rect->setGridSize(snapsToGrid() ? gridSizePx() : 0.0);
     addItem(rect);
     m_pages.append(rect);
 
     updateSceneRect(); // Update scene rect after adding a page
     //qDebug() << "PageGraphicsScene: Added new page at y =" << yOffset;
+}
+
+bool PageGraphicsScene::snapsToGrid() const
+{
+    return m_MainWindow->snapToGrid() && !m_snappingSuspended;
+}
+
+void PageGraphicsScene::updateGrid()
+{
+    for (PageA4Item *page : std::as_const(m_pages)) {
+        page->setGridSize(snapsToGrid() ? gridSizePx() : 0.0);
+    }
+}
+
+QPointF PageGraphicsScene::gridPosition(const QPointF &pos) const
+{
+    const qreal grid = gridSizePx();
+    const qreal pageHeight = pageSizePx().height(); // Not a multiple of the grid size
+    // The small offset keeps a point on the top edge on its page despite rounding errors
+    const qreal pageTop = qMax(0.0, std::floor(pos.y() / pageHeight + 1e-9)) * pageHeight;
+    return QPointF(std::round(pos.x() / grid) * grid,
+                   pageTop + std::round((pos.y() - pageTop) / grid) * grid);
+}
+
+QPointF PageGraphicsScene::snappedPosition(const QGraphicsItem *item, const QPointF &newPos)
+{
+    // Child items (e.g. units of a diagram) are positioned by their parent
+    const PageGraphicsScene *pageScene = qobject_cast<PageGraphicsScene*>(item->scene());
+    if (!pageScene || item->parentItem() || !pageScene->snapsToGrid()) return newPos;
+    const QPointF anchor = gridAnchor(item);
+    return pageScene->gridPosition(newPos + anchor) - anchor;
+}
+
+QPointF PageGraphicsScene::gridAnchor(const QGraphicsItem *item)
+{
+    if (const auto *textItem = qgraphicsitem_cast<const PageTextItem*>(item)) {
+        const qreal margin = textItem->document()->documentMargin();
+        return QPointF(margin, margin + QFontMetricsF(textItem->font()).ascent());
+    }
+    if (const auto *mathItem = qgraphicsitem_cast<const PageMathItem*>(item)) {
+        // Formulas are centered vertically around their position, see MathEdit::paint()
+        const QFontMetricsF fm(mathItem->rootMathLeaf()->getFont());
+        return QPointF(0.0, fm.ascent() - fm.height() * 0.5);
+    }
+    return QPointF(0.0, 0.0);
+}
+
+QPointF PageGraphicsScene::insertPosition(const QGraphicsItem *item) const
+{
+    const QPointF cursorPos = m_cursorItem->pos();
+    if (!snapsToGrid()) return cursorPos;
+    
+    const QPointF anchor = gridAnchor(item);
+    // Texts and formulas are written on the line at the bottom end of the cursor
+    const bool hasWritingLine = !anchor.isNull();
+    return gridPosition(hasWritingLine ? cursorPos + QPointF(0.0, LINE_HEIGHT) : cursorPos) - anchor;
+}
+
+QHash<QGraphicsItem*, QPointF> PageGraphicsScene::alignToGrid()
+{
+    struct Frame {
+        QGraphicsItem *item;
+        QPointF anchor;     // Relative to the item
+        QPointF oldPoint;   // Anchor point on the page
+        QPointF newPoint;
+        QRectF content;     // Relative to the anchor, without the border for dragging
+        
+        QRectF oldRect() const { return content.translated(oldPoint); }
+        QRectF newRect() const { return content.translated(newPoint); }
+    };
+    auto createFrames = [](const QList<QGraphicsItem*> &candidates) {
+        QList<Frame> frames;
+        for (QGraphicsItem *item : candidates) {
+            const int type = item->type();
+            if (item->parentItem() || (type != PageTextItem::Type && type != PageMathItem::Type
+                && type != PageDiagramItem::Type && type != PageImageItem::Type)) continue;
+            const QPointF anchor = gridAnchor(item);
+            const qreal border = (type == PageTextItem::Type) ? PageTextItem::BORDER_SIZE
+                               : (type == PageMathItem::Type) ? PageMathItem::BORDER_SIZE : 0.0;
+            const QRectF content = item->boundingRect().adjusted(border, border, -border, -border);
+            frames.append({item, anchor, item->pos() + anchor, QPointF(), content.translated(-anchor)});
+        }
+        return frames;
+    };
+    QList<Frame> frames = createFrames(selectedItems());
+    if (frames.isEmpty()) frames = createFrames(items());
+    
+    const qreal grid = gridSizePx();
+    const qreal pageHeight = pageSizePx().height();
+    
+    QList<Frame*> lineFrames; // Texts and formulas
+    for (Frame &frame : frames) {
+        frame.newPoint = gridPosition(frame.oldPoint);
+        if (!frame.anchor.isNull()) lineFrames.append(&frame);
+    }
+    
+    // Calls function(first, last, mean) for groups of frames that are at most half a grid size apart.
+    // Frames that are very close to each other are never separated.
+    auto forEachGroup = [&lineFrames, grid](auto coordinate, auto function) {
+        std::sort(lineFrames.begin(), lineFrames.end(), [&coordinate](const Frame *a, const Frame *b) {
+            return coordinate(a) < coordinate(b);
+        });
+        for (qsizetype first = 0; first < lineFrames.size();) {
+            qsizetype last = first;
+            qreal sum = 0.0;
+            while (last < lineFrames.size()) {
+                const qreal value = coordinate(lineFrames.at(last));
+                const qreal groupSize = value - coordinate(lineFrames.at(first));
+                const bool isClose = last > first
+                    && value - coordinate(lineFrames.at(last - 1)) < grid * 0.25 && groupSize < grid;
+                if (groupSize >= grid * 0.5 && !isClose) break;
+                sum += coordinate(lineFrames.at(last));
+                ++last;
+            }
+            function(first, last, sum / static_cast<qreal>(last - first));
+            first = last;
+        }
+    };
+    
+    // Columns
+    forEachGroup([](const Frame *frame) { return frame->oldPoint.x(); },
+                 [&](qsizetype first, qsizetype last, qreal mean) {
+        for (qsizetype i = first; i < last; ++i) {
+            lineFrames.at(i)->newPoint.setX(std::round(mean / grid) * grid);
+        }
+    });
+    
+    // Lines
+    const qreal lastLineOfPage = std::floor(pageHeight / grid);
+    qreal previousPage = -1.0, previousLine = -1.0;
+    QList<const Frame*> placedFrames; // On the current page
+    forEachGroup([](const Frame *frame) { return frame->oldPoint.y(); },
+                 [&](qsizetype first, qsizetype last, qreal mean) {
+        const qreal page = qMax(0.0, std::floor(mean / pageHeight));
+        qreal line = std::round((mean - page * pageHeight) / grid);
+        if (page == previousPage) line = qMax(line, qMin(previousLine + 1.0, lastLineOfPage));
+        else placedFrames.clear();
+        
+        // Keep the items clear of their left neighbors, unless they already overlapped before
+        QList<Frame*> lineItems = lineFrames.mid(first, last - first);
+        std::sort(lineItems.begin(), lineItems.end(), [](const Frame *a, const Frame *b) {
+            return a->oldPoint.x() < b->oldPoint.x();
+        });
+        for (qsizetype i = 1; i < lineItems.size(); ++i) {
+            const Frame *left = lineItems.at(i - 1);
+            Frame *frame = lineItems.at(i);
+            if (frame->oldRect().left() < left->oldRect().right()) continue;
+            const qreal clearColumn = std::ceil(left->newRect().right() / grid - 0.001);
+            if (frame->newPoint.x() < clearColumn * grid) frame->newPoint.setX(clearColumn * grid);
+        }
+        
+        // Move the whole line down until it is clear of the lines above in the same way
+        auto collides = [&placedFrames, &lineItems]() {
+            for (const Frame *frame : std::as_const(lineItems)) {
+                for (const Frame *above : std::as_const(placedFrames)) {
+                    if (frame->newRect().intersects(above->newRect())
+                        && !frame->oldRect().intersects(above->oldRect())) return true;
+                }
+            }
+            return false;
+        };
+        auto placeOnLine = [&lineItems, page, pageHeight, grid](qreal number) {
+            for (Frame *frame : std::as_const(lineItems)) {
+                frame->newPoint.setY(page * pageHeight + number * grid);
+            }
+        };
+        placeOnLine(line);
+        while (line < lastLineOfPage && collides()) placeOnLine(++line);
+        
+        previousPage = page;
+        previousLine = line;
+        for (const Frame *frame : std::as_const(lineItems)) {
+            placedFrames.append(frame);
+        }
+    });
+    
+    QHash<QGraphicsItem*, QPointF> previousPositions;
+    for (const Frame &frame : std::as_const(frames)) {
+        const QPointF oldPos = frame.item->pos();
+        const QPointF newPos = frame.newPoint - frame.anchor;
+        if ((newPos - oldPos).manhattanLength() > 0.01) {
+            previousPositions.insert(frame.item, oldPos);
+            frame.item->setPos(newPos);
+        }
+    }
+    return previousPositions;
+}
+
+void PageGraphicsScene::restorePositions(const QHash<QGraphicsItem*, QPointF> &positions)
+{
+    m_snappingSuspended = true;
+    for (auto it = positions.constBegin(); it != positions.constEnd(); ++it) {
+        it.key()->setPos(it.value());
+    }
+    m_snappingSuspended = false;
 }
 
 int PageGraphicsScene::pageCount() const
@@ -203,7 +400,7 @@ void PageGraphicsScene::insertTextFrame()
     }
     PageTextItem *item = new PageTextItem(); // Calls PageTextItem(QGraphicsItem *parent = nullptr)
     
-    item->setPos(m_cursorItem->pos());
+    item->setPos(insertPosition(item));
     addItem(item);
     item->setTextInteractionFlags(Qt::TextEditorInteraction); // Make it immediately editable
     item->setFocus(); // Give focus to allow immediate typing
@@ -223,7 +420,7 @@ void PageGraphicsScene::insertMathFrame()
     }
     PageMathItem *item = new PageMathItem(m_data); // Calls PageMathItem(QGraphicsItem *parent = nullptr)
     
-    item->setPos(m_cursorItem->pos());
+    item->setPos(insertPosition(item));
     addItem(item);
     m_sceneCursorShouldBeVisible = false; // Scene cursor hides when item gets focus
     m_cursorItem->setVisible(false);
@@ -241,7 +438,7 @@ void PageGraphicsScene::insertDiagramFrame()
     }
     PageDiagramItem *item = new PageDiagramItem(m_data); // Calls PageDiagramItem(QGraphicsItem *parent = nullptr)
     item->initTitles();
-    item->setPos(m_cursorItem->pos());
+    item->setPos(insertPosition(item));
     
     addItem(item);
     m_sceneCursorShouldBeVisible = false; // Scene cursor hides when item gets focus
@@ -261,7 +458,7 @@ void PageGraphicsScene::insertImageFrame()
     PageImageItem *item = PageImageItem::createFromFileDialog(nullptr);
     if (!item) return; // abgebrochen oder Bild nicht lesbar
     
-    item->setPos(m_cursorItem->pos());
+    item->setPos(insertPosition(item));
     
     addItem(item);
     m_sceneCursorShouldBeVisible = false; // Scene cursor hides when item gets focus
@@ -505,7 +702,7 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
         qreal pageRight = pageSize.width(); // Right edge of the page
         
         if (keyEvent->key() == Qt::Key_Up) {
-                newCursorPos.setY(currentCursorPos.y() - LINE_HEIGHT);
+                newCursorPos.setY(currentCursorPos.y() - lineStep());
                 // Clamp to top of first page (Y=0)
                 newCursorPos.setY(qMax(sceneTop, newCursorPos.y()));
                 setCursorPosition(newCursorPos);
@@ -514,7 +711,7 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
                 return; // Return after base call
         }
         else if (keyEvent->key() == Qt::Key_Down) {
-                newCursorPos.setY(currentCursorPos.y() + LINE_HEIGHT);
+                newCursorPos.setY(currentCursorPos.y() + lineStep());
                 // Clamp to bottom of last page (accounting for cursor height)
                 newCursorPos.setY(qMin(sceneBottom - m_cursorHeight, newCursorPos.y()));
                 setCursorPosition(newCursorPos);
@@ -523,7 +720,7 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
                 return; // Return after base call
         }
         else if (keyEvent->key() == Qt::Key_Left) {
-                newCursorPos.setX(currentCursorPos.x() - LINE_HEIGHT); // Move horizontally by line height
+                newCursorPos.setX(currentCursorPos.x() - lineStep()); // Move horizontally by line height
                 // Clamp to left edge of current page
                 newCursorPos.setX(qMax(pageLeft, newCursorPos.x()));
                 setCursorPosition(newCursorPos);
@@ -532,7 +729,7 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
                 return; // Return after base call
         }
         else if (keyEvent->key() == Qt::Key_Right) {
-                newCursorPos.setX(currentCursorPos.x() + LINE_HEIGHT); // Move horizontally by line height
+                newCursorPos.setX(currentCursorPos.x() + lineStep()); // Move horizontally by line height
                 // Clamp to right edge of current page
                 newCursorPos.setX(qMin(pageRight, newCursorPos.x()));
                 setCursorPosition(newCursorPos);
@@ -542,7 +739,7 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
         }
         else if (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) {  // Handles Numpad Enter key and normal Return key
             // Move cursor down by LINE_HEIGHT
-            newCursorPos.setY(currentCursorPos.y() + LINE_HEIGHT);
+            newCursorPos.setY(currentCursorPos.y() + lineStep());
             
             qreal lowestItemBottom = 0; // Track the lowest point of any item after potential moves
             // Iterate through all text items and shift those below the cursor
@@ -552,7 +749,7 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
                 if(!itemIsPageA4Item(item) && !itemIsMathLeafItem(item)) {
                     qDebug() << "PageGraphicsScene::keyPressEvent: downshifting item " << item;
                     if (item->sceneBoundingRect().top() >= currentCursorPos.y() - 1) {
-                        item->setPos(item->pos().x(), item->pos().y() + LINE_HEIGHT);
+                        item->setPos(item->pos().x(), item->pos().y() + lineStep());
                     }
                     // Update the lowest item's bottom after its potential move
                     if (item->sceneBoundingRect().bottom() > lowestItemBottom && !itemIsPageA4Item(item)) {

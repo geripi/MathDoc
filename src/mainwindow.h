@@ -54,6 +54,7 @@ public:
     void setAllDocumentsClosed(bool b) { m_allDocumentsClosed = b; }
     bool showMathWarnings() const { return m_showMathWarnings; }
     bool showMathStructure() const { return m_showMathStructure; }
+    bool snapToGrid() const { return m_snapToGrid; }
     void clearCopiedItemsList() { m_copiedItems.clear(); }
     
 public slots:
@@ -104,6 +105,10 @@ private slots:
     void toggleStructureDisplay(bool checked);
     void toggleInfoDisplay(bool checked);
     
+    // 5 mm grid
+    void toggleSnapToGrid(bool checked);
+    void alignToGrid();
+    
 private:
     static MainWindow* s_instance;
     QMdiArea *m_mdiArea = nullptr; // The MDI area that manages sub-windows
@@ -112,6 +117,7 @@ private:
     PageTextItem *m_focusedTextItem = nullptr;
     bool m_showMathWarnings = true;
     bool m_showMathStructure = false;
+    bool m_snapToGrid = false;
     QList<QGraphicsItem*> m_copiedItems;
     
     // Actions for menu and toolbar
@@ -129,6 +135,8 @@ private:
     QAction *m_tileAct = nullptr;
     QAction *m_toggleWarningsAct = nullptr;
     QAction *m_toggleStructureAct = nullptr;
+    QAction *m_snapToGridAct = nullptr;
+    QAction *m_alignToGridAct = nullptr;
     /*    QAction *m_cascadeAct;
     QAction *m_nextAct;
     QAction *m_previousAct;

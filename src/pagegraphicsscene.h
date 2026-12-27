@@ -21,6 +21,7 @@
 #include <QGraphicsScene>
 #include <QGraphicsRectItem>
 #include <QGraphicsLineItem>
+#include <QHash>
 #include <QList>
 #include <QGraphicsSceneMouseEvent>
 #include <QKeyEvent>
@@ -69,6 +70,18 @@ public:
     void removeItem(QGraphicsItem *item);
     void addItem(QGraphicsItem *item);
     MainWindow *getMainWindow() { return m_MainWindow; }
+    
+    // Shows or hides the grid, depending on whether items snap to it
+    void updateGrid();
+    // The grid point next to pos. The grid starts at the top left corner of every page.
+    QPointF gridPosition(const QPointF &pos) const;
+    // For itemChange(): the position an item gets when it is moved to newPos
+    static QPointF snappedPosition(const QGraphicsItem *item, const QPointF &newPos);
+    // Aligns the selected items, or all items if none is selected. Texts and formulas that
+    // are roughly on one line or below each other stay together, different lines stay separate.
+    // Returns the previous positions of all items that were moved.
+    QHash<QGraphicsItem*, QPointF> alignToGrid();
+    void restorePositions(const QHash<QGraphicsItem*, QPointF> &positions);
 
 signals:
     void documentContentItemsChanged();
@@ -95,6 +108,17 @@ private:
 
     const QSizeF m_pageSizeMM = QSizeF(210.0, 297.0); // DIN A4 in mm
     const qreal m_dpi = 96.0;
+    const qreal m_gridSizeMM = 5.0;
+    bool m_snappingSuspended = false;
+    
+    bool snapsToGrid() const;
+    // The point of an item that is placed on the grid, relative to its position: the left end
+    // of the (first) writing line for texts and formulas, otherwise the top left corner
+    static QPointF gridAnchor(const QGraphicsItem *item);
+    QPointF insertPosition(const QGraphicsItem *item) const;
+    qreal gridSizePx() const { return m_gridSizeMM * m_dpi / 25.4; }
+    // Distance the cursor moves with the arrow keys and the return key
+    qreal lineStep() const { return snapsToGrid() ? gridSizePx() : LINE_HEIGHT; }
 
     void updateSceneRect();
     void setModified(bool modified); // Helper function for modifiedChanged signal

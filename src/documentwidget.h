@@ -76,6 +76,10 @@ public:
     // Clears the modified flag of the document.
     void setModified(bool modified); // Sets internal flag
 
+    // Aligns the selected items (or all, if none is selected) to the grid.
+    // Returns the number of items that were moved.
+    qsizetype alignToGrid();
+
     // Getter for the graphics view (needed for setting focus in MdiTabbedDocumentArea)
     PageGraphicsView* graphicsView() const { return m_graphicsView; }
 
@@ -114,6 +118,7 @@ private:
     QJsonArray framesToJson(bool withImages) const;
     void onAutosaveFailed(const QString &error);
     QStringList leftoverCopies() const;         // Oldest first
+    QHash<PageMathItem*, QString> formulaResults() const;
 };
 
 #endif // DOCUMENTWIDGET_H

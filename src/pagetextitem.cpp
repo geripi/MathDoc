@@ -16,6 +16,7 @@
 
 // pagetextitem.cpp
 #include "pagetextitem.h"
+#include "pagegraphicsscene.h"
 #include <QKeyEvent>
 #include <QDebug>
 #include <QGraphicsScene> // Needed for scene bounding rect
@@ -173,6 +174,9 @@ void PageTextItem::keyPressEvent(QKeyEvent *event) {
 
 // Override itemChange to emit itemDataChanged when position changes
 QVariant PageTextItem::itemChange(GraphicsItemChange change, const QVariant &value) {
+    if (change == ItemPositionChange) {
+        return PageGraphicsScene::snappedPosition(this, value.toPointF());
+    }
     if (change == ItemPositionHasChanged || change == ItemTransformHasChanged) {
         qDebug() << "PageTextItem: Position/Transform changed. Emitting itemDataChanged.";
         emit itemDataChanged();
