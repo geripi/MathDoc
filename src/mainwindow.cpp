@@ -165,6 +165,10 @@ void MainWindow::createActions() {
     m_alignToGridAct->setStatusTip(tr("Align the selected items to the 5 mm grid, or all items if none is selected"));
     connect(m_alignToGridAct, &QAction::triggered, this, &MainWindow::alignToGrid);
     
+    m_insertTocAct = new QAction(QIcon(":/icons/table_of_contents.png"), tr("Insert &Table of Contents"), this);
+    m_insertTocAct->setStatusTip(tr("Insert a table of contents at the cursor position"));
+    connect(m_insertTocAct, &QAction::triggered, this, &MainWindow::insertTableOfContents);
+    
     // New Text Formatting Actions
     m_formatStandardAct = new QAction(tr("Standard"), this);
     m_formatStandardAct->setStatusTip(tr("Apply Standard Text Format (Arial, 12pt, Normal)"));
@@ -235,6 +239,8 @@ void MainWindow::createMenus() {
     editMenu->addSeparator();
     editMenu->addAction(m_snapToGridAct);
     editMenu->addAction(m_alignToGridAct);
+    editMenu->addSeparator();
+    editMenu->addAction(m_insertTocAct);
     
     QMenu *formatMenu = menuBar()->addMenu(tr("F&ormat"));
     formatMenu->addAction(m_toggleWarningsAct); 
@@ -299,6 +305,7 @@ void MainWindow::createToolBar() {
     
     editToolBar->addAction(m_snapToGridAct);
     editToolBar->addAction(m_alignToGridAct);
+    editToolBar->addAction(m_insertTocAct);
     
     // --- START: MODIFIED Format Toolbar Creation ---
     QToolBar *formatToolBar = addToolBar(tr("Format"));
@@ -418,6 +425,11 @@ void MainWindow::setKeyInfoText() {
     cursor.insertText(" + ");
     insertKeyCap(cursor, "I");
     cursor.insertText(" ... Image\n");
+    
+    insertKeyCap(cursor, "ctrl");
+    cursor.insertText(" + ");
+    insertKeyCap(cursor, "L");
+    cursor.insertText(" ... Table of contents\n");
     
     
     cursor.insertText("\nInside a formula:\n");
@@ -651,110 +663,54 @@ void MainWindow::activeDocumentChanged() {
 }
 
 // Text Formatting Slots
-void MainWindow::applyStandardFormat() {
+void MainWindow::applyTextStyle(PageTextItem::Style style) {
     if (m_focusedTextItem) {
-        QFont font("Arial", 12, QFont::Normal);
-        m_focusedTextItem->setFont(font);
-        m_focusedTextItem->setBackGroundColor(Qt::transparent); // Clear background
-        m_focusedTextItem->setDefaultTextColor(Qt::black); // Default text color
+        m_focusedTextItem->setStyle(style);
+        if (style == PageTextItem::Style::Standard) {
+            m_focusedTextItem->setBackGroundColor(Qt::transparent); // Clear background
+            m_focusedTextItem->setDefaultTextColor(Qt::black); // Default text color
+        }
+        if (auto *scene = qobject_cast<PageGraphicsScene*>(m_focusedTextItem->scene())) {
+            scene->updateNumbering();
+        }
         activeDocumentChanged();
-        //qDebug() << "Applied Standard format.";
         m_focusedTextItem->setFocus(Qt::ActiveWindowFocusReason);
         m_focusedTextItem->setTextInteractionFlags(Qt::TextEditorInteraction);
     }
     updateUi();
     m_focusedTextItem = nullptr;
+}
+
+void MainWindow::applyStandardFormat() {
+    applyTextStyle(PageTextItem::Style::Standard);
 }
 
 void MainWindow::applyTitleFormat() {
-    if (m_focusedTextItem) {
-        QFont font("Arial", 20, QFont::Bold);
-        m_focusedTextItem->setFont(font);
-        activeDocumentChanged();
-        //qDebug() << "Applied Title format.";
-        m_focusedTextItem->setFocus(Qt::ActiveWindowFocusReason);
-        m_focusedTextItem->setTextInteractionFlags(Qt::TextEditorInteraction);
-    }
-    updateUi();
-    m_focusedTextItem = nullptr;
+    applyTextStyle(PageTextItem::Style::Title);
 }
 
 void MainWindow::applySubtitleFormat() {
-    if (m_focusedTextItem) {
-        QFont font("Arial", 16, QFont::Bold);
-        m_focusedTextItem->setFont(font);
-        activeDocumentChanged();
-        //qDebug() << "Applied Subtitle format.";
-        m_focusedTextItem->setFocus(Qt::ActiveWindowFocusReason);
-        m_focusedTextItem->setTextInteractionFlags(Qt::TextEditorInteraction);
-    }
-    updateUi();
-    m_focusedTextItem = nullptr;
+    applyTextStyle(PageTextItem::Style::Subtitle);
 }
 
 void MainWindow::applyHeading1Format() {
-    if (m_focusedTextItem) {
-        QFont font("Arial", 18, QFont::Bold);
-        m_focusedTextItem->setFont(font);
-        activeDocumentChanged();
-        //qDebug() << "Applied Heading 1 format.";
-        m_focusedTextItem->setFocus(Qt::ActiveWindowFocusReason);
-        m_focusedTextItem->setTextInteractionFlags(Qt::TextEditorInteraction);
-    }
-    updateUi();
-    m_focusedTextItem = nullptr;
+    applyTextStyle(PageTextItem::Style::Heading1);
 }
 
 void MainWindow::applyHeading2Format() {
-    if (m_focusedTextItem) {
-        QFont font("Arial", 16, QFont::Bold);
-        m_focusedTextItem->setFont(font);
-        activeDocumentChanged();
-        //qDebug() << "Applied Heading 2 format.";
-        m_focusedTextItem->setFocus(Qt::ActiveWindowFocusReason);
-        m_focusedTextItem->setTextInteractionFlags(Qt::TextEditorInteraction);
-    }
-    updateUi();
-    m_focusedTextItem = nullptr;
+    applyTextStyle(PageTextItem::Style::Heading2);
 }
 
 void MainWindow::applyHeading3Format() {
-    if (m_focusedTextItem) {
-        QFont font("Arial", 14, QFont::Bold);
-        m_focusedTextItem->setFont(font);
-        activeDocumentChanged();
-        //qDebug() << "Applied Heading 3 format.";
-        m_focusedTextItem->setFocus(Qt::ActiveWindowFocusReason);
-        m_focusedTextItem->setTextInteractionFlags(Qt::TextEditorInteraction);
-    }
-    updateUi();
-    m_focusedTextItem = nullptr;
+    applyTextStyle(PageTextItem::Style::Heading3);
 }
 
 void MainWindow::applyHeading4Format() {
-    if (m_focusedTextItem) {
-        QFont font("Arial", 12, QFont::Bold);
-        m_focusedTextItem->setFont(font);
-        activeDocumentChanged();
-        //qDebug() << "Applied Heading 4 format.";
-        m_focusedTextItem->setFocus(Qt::ActiveWindowFocusReason);
-        m_focusedTextItem->setTextInteractionFlags(Qt::TextEditorInteraction);
-    }
-    updateUi();
-    m_focusedTextItem = nullptr;
+    applyTextStyle(PageTextItem::Style::Heading4);
 }
 
 void MainWindow::applyHeading5Format() {
-    if (m_focusedTextItem) {
-        QFont font("Arial", 12, QFont::Normal, true); // Italic = true
-        m_focusedTextItem->setFont(font);
-        activeDocumentChanged();
-        //qDebug() << "Applied Heading 5 format.";
-        m_focusedTextItem->setFocus(Qt::ActiveWindowFocusReason);
-        m_focusedTextItem->setTextInteractionFlags(Qt::TextEditorInteraction);
-    }
-    updateUi();
-    m_focusedTextItem = nullptr;
+    applyTextStyle(PageTextItem::Style::Heading5);
 }
 
 void MainWindow::changeFontColor() {
@@ -845,6 +801,16 @@ void MainWindow::toggleSnapToGrid(bool checked) {
     statusBar()->showMessage(checked ? tr("Items snap to the 5 mm grid") : tr("Items can be moved freely"), 3000);
 }
 
+void MainWindow::insertTableOfContents() {
+    MdiTabbedDocumentArea *activeMdi = activeMdiTabbedArea();
+    DocumentWidget *doc = activeMdi ? activeMdi->currentDocument() : nullptr;
+    if (!doc) return;
+    
+    if (auto *scene = qobject_cast<PageGraphicsScene*>(doc->graphicsView()->scene())) {
+        scene->insertTableOfContents();
+    }
+}
+
 void MainWindow::alignToGrid() {
     MdiTabbedDocumentArea *activeMdi = activeMdiTabbedArea();
     DocumentWidget *doc = activeMdi ? activeMdi->currentDocument() : nullptr;
@@ -868,6 +834,7 @@ void MainWindow::updateUi() {
     m_saveDocumentAsAct->setEnabled(hasActiveDocument); // Enable if any document is active
     m_closeDocumentAct->setEnabled(hasActiveDocument);
     m_alignToGridAct->setEnabled(hasActiveDocument);
+    m_insertTocAct->setEnabled(hasActiveDocument);
     m_closeWindowAct->setEnabled(hasActiveMdi);
     
     // Enable Tile/Cascade only if there's more than one sub-window

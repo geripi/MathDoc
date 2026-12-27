@@ -78,8 +78,50 @@ void PageGraphicsScene::addA4Page()
     addItem(rect);
     m_pages.append(rect);
 
+    for (int i = 0; i < pageCount(); ++i) {
+        m_pages.at(i)->setPageNumber(QString("%1/%2").arg(i + 1).arg(pageCount()));
+    }
+
     updateSceneRect(); // Update scene rect after adding a page
     //qDebug() << "PageGraphicsScene: Added new page at y =" << yOffset;
+}
+
+void PageGraphicsScene::updateNumbering()
+{
+    QList<PageTextItem*> headings;
+    for (PageTextItem *item : textFrames()) {
+        // Headings without text are invisible, so they do not get a number
+        if (item->headingLevel() > 0 && !item->toPlainText().trimmed().isEmpty()) headings.append(item);
+        else item->setNumber(QString());
+    }
+    std::sort(headings.begin(), headings.end(), [](const PageTextItem *a, const PageTextItem *b) {
+        if (a->pos().y() != b->pos().y()) return a->pos().y() < b->pos().y();
+        return a->pos().x() < b->pos().x();
+    });
+    
+    const QSizeF pageSize = pageSizePx();
+    QList<int> counters(5, 0);
+    QList<PageTocItem::Entry> entries;
+    for (PageTextItem *item : std::as_const(headings)) {
+        const int level = item->headingLevel();
+        ++counters[level - 1];
+        for (int i = level; i < counters.size(); ++i) counters[i] = 0;
+        
+        QStringList numbers;
+        for (int i = 0; i < level; ++i) numbers.append(QString::number(counters.at(i)));
+        item->setNumber(numbers.join('.'));
+        
+        const qreal writingLine = item->pos().y() + gridAnchor(item).y();
+        const int page = qBound(1, static_cast<int>(std::floor(writingLine / pageSize.height())) + 1, qMax(1, pageCount()));
+        entries.append({level, item->number(), item->toPlainText().simplified(), page});
+    }
+    
+    // A table of contents always reaches to the right margin of the page
+    const qreal rightMargin = 20.0 * m_dpi / 25.4;
+    const qreal minimumWidth = 60.0 * m_dpi / 25.4;
+    for (PageTocItem *item : tocFrames()) {
+        item->setContent(entries, qMax(minimumWidth, pageSize.width() - rightMargin - item->pos().x()));
+    }
 }
 
 bool PageGraphicsScene::snapsToGrid() const
@@ -124,6 +166,9 @@ QPointF PageGraphicsScene::gridAnchor(const QGraphicsItem *item)
         const QFontMetricsF fm(mathItem->rootMathLeaf()->getFont());
         return QPointF(0.0, fm.ascent() - fm.height() * 0.5);
     }
+    if (item->type() == PageTocItem::Type) {
+        return QPointF(0.0, PageTocItem::firstBaseline());
+    }
     return QPointF(0.0, 0.0);
 }
 
@@ -155,7 +200,8 @@ QHash<QGraphicsItem*, QPointF> PageGraphicsScene::alignToGrid()
         for (QGraphicsItem *item : candidates) {
             const int type = item->type();
             if (item->parentItem() || (type != PageTextItem::Type && type != PageMathItem::Type
-                && type != PageDiagramItem::Type && type != PageImageItem::Type)) continue;
+                && type != PageDiagramItem::Type && type != PageImageItem::Type
+                && type != PageTocItem::Type)) continue;
             const QPointF anchor = gridAnchor(item);
             const qreal border = (type == PageTextItem::Type) ? PageTextItem::BORDER_SIZE
                                : (type == PageMathItem::Type) ? PageMathItem::BORDER_SIZE : 0.0;
@@ -356,6 +402,11 @@ void PageGraphicsScene::addItem(QGraphicsItem *item) {
         // Connect the new item's editing signals to scene slots
         connect(imageItem, &PageImageItem::itemSelected, m_MainWindow, &MainWindow::updateUi);
     }
+    if (PageTocItem *tocItem = qgraphicsitem_cast<PageTocItem*>(item)) {
+        connect(tocItem, &PageTocItem::itemDataChanged,
+                this, &PageGraphicsScene::documentContentItemsChanged);
+        connect(tocItem, &PageTocItem::itemSelected, m_MainWindow, &MainWindow::updateUi);
+    }
     emit documentContentItemsChanged(); // A new item was added, so content changed
 }
 
@@ -467,6 +518,14 @@ void PageGraphicsScene::insertImageFrame()
     qDebug() << "PageGraphicsScene::insertdiagramFrame: Inserted new diagram frame at" << m_cursorItem->pos();
 }
 
+void PageGraphicsScene::insertTableOfContents()
+{
+    PageTocItem *item = new PageTocItem();
+    item->setPos(insertPosition(item));
+    addItem(item);
+    updateNumbering();
+}
+
 // Clears all content and adds one initial page.
 void PageGraphicsScene::clearContent() {
     // Remove all items from the scene except the cursor. Only the top level items are
@@ -538,6 +597,16 @@ QList<PageImageItem*> PageGraphicsScene::imageFrames() const {
     for (QGraphicsItem *item : items()) {
         if (PageImageItem *imageItem = qgraphicsitem_cast<PageImageItem*>(item)) {
             frames.append(imageItem);
+        }
+    }
+    return frames;
+}
+
+QList<PageTocItem*> PageGraphicsScene::tocFrames() const {
+    QList<PageTocItem*> frames;
+    for (QGraphicsItem *item : items()) {
+        if (PageTocItem *tocItem = qgraphicsitem_cast<PageTocItem*>(item)) {
+            frames.append(tocItem);
         }
     }
     return frames;
@@ -623,6 +692,11 @@ void PageGraphicsScene::mousePressEvent(QGraphicsSceneMouseEvent *mouseEvent) {
     QGraphicsScene::mousePressEvent(mouseEvent); // Pass to base class for other interactions (e.g., item selection)
 }
 
+void PageGraphicsScene::mouseReleaseEvent(QGraphicsSceneMouseEvent *mouseEvent) {
+    QGraphicsScene::mouseReleaseEvent(mouseEvent);
+    updateNumbering(); // Headings may have been moved
+}
+
 // Override keyPressEvent to handle key presses for adding new text frames.
 void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
     
@@ -650,6 +724,12 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
     }
     if (keyEvent->key() == Qt::Key_I && (keyEvent->modifiers() & Qt::ControlModifier) && !focusItem()) {
         insertImageFrame(); // The scene cursor hiding is handled by insertMathFrame now
+        keyEvent->accept();
+        return;
+    }
+    
+    if (keyEvent->key() == Qt::Key_L && (keyEvent->modifiers() & Qt::ControlModifier) && !focusItem()) {
+        insertTableOfContents();
         keyEvent->accept();
         return;
     }
@@ -682,8 +762,14 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
                     delete imageItem;      // Delete the item object
                     emit documentContentItemsChanged(); // to notify DocumentWidget that content has changed.
                 }
+                else if (PageTocItem* tocItem = dynamic_cast<PageTocItem*>(item)) {
+                    removeItem(tocItem); // Remove from scene
+                    delete tocItem;      // Delete the item object
+                    emit documentContentItemsChanged(); // to notify DocumentWidget that content has changed.
+                }
                 // Add similar checks for other custom item types you might want to delete
             }
+            updateNumbering();
             keyEvent->accept(); // Mark the event as handled
         }
     }
@@ -780,6 +866,7 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
                 qDebug() << "PageGraphicsScene: Added new page due to RETURN key. Total pages:" << currentPageCount;
             }
             setCursorPosition(newCursorPos);
+            updateNumbering();
             // Update the scene's bounding rectangle to reflect moved items and new pages.
             updateSceneRect();
             // Emit signal to notify MainWindow that document content has changed (for modified flag).
@@ -862,6 +949,11 @@ void PageGraphicsScene::insertFrames(const QList<QGraphicsItem*> &copiedItems) {
                 delete copy;
                 continue;
             }
+            addItem(copy);
+            copy->setPos(copy->pos().x() + xShift, copy->pos().y() + yShift);
+            newItems.append(copy);
+        } else if (type == PageTocItem::Type) {
+            PageTocItem *copy = PageTocItem::fromJson(static_cast<PageTocItem*>(item)->toJson());
             addItem(copy);
             copy->setPos(copy->pos().x() + xShift, copy->pos().y() + yShift);
             newItems.append(copy);
@@ -1011,4 +1103,6 @@ qDebug() << "PageGraphicsScene::compute: Starting computation of whole document.
     for (PageDiagramItem* item: diagramFrames()) {
         item->refresh();
     }
+    
+    updateNumbering();
 }

@@ -109,6 +109,8 @@ private slots:
     void toggleSnapToGrid(bool checked);
     void alignToGrid();
     
+    void insertTableOfContents();
+    
 private:
     static MainWindow* s_instance;
     QMdiArea *m_mdiArea = nullptr; // The MDI area that manages sub-windows
@@ -137,6 +139,7 @@ private:
     QAction *m_toggleStructureAct = nullptr;
     QAction *m_snapToGridAct = nullptr;
     QAction *m_alignToGridAct = nullptr;
+    QAction *m_insertTocAct = nullptr;
     /*    QAction *m_cascadeAct;
     QAction *m_nextAct;
     QAction *m_previousAct;
@@ -168,6 +171,8 @@ private:
     void createKeyInfoBox();
     void insertKeyCap(QTextCursor &cursor, const QString &text);
     void setKeyInfoText();
+    
+    void applyTextStyle(PageTextItem::Style style);
     
     // The document has been changed, mark that in the active document
     void activeDocumentChanged();

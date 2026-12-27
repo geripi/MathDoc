@@ -49,6 +49,7 @@ set(MATHDOC_SOURCES
     matheditconditionalfunc.cpp
     diagramtitle.cpp
     pageimageitem.cpp
+    pagetocitem.cpp
     # Add other .h files here
     helpers.h
     floatlistvalidator.h
@@ -80,6 +81,7 @@ set(MATHDOC_SOURCES
     matheditconditionalfunc.h
     diagramtitle.h
     pageimageitem.h
+    pagetocitem.h
 )
 
 # Handle Qt resources

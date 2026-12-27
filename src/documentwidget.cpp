@@ -173,6 +173,9 @@ QJsonArray DocumentWidget::framesToJson(bool withImages) const {
     for (PageDiagramItem* frame : m_graphicsScene->diagramFrames()) {
         framesArray.append(frame->toJson());
     }
+    for (PageTocItem* frame : m_graphicsScene->tocFrames()) {
+        framesArray.append(frame->toJson());
+    }
     for (PageImageItem* frame : m_graphicsScene->imageFrames()) {
         framesArray.append(frame->toJson(withImages));
     }
@@ -396,6 +399,15 @@ bool DocumentWidget::exportPDF(const QString &filePath) {
         const QRectF targetRect = painter.viewport();
         
         m_graphicsScene->render(&painter, targetRect, sourceRect, Qt::KeepAspectRatio);
+        
+        // The pages with their numbers are hidden, so the number is drawn with the scaling of render()
+        const qreal scale = qMin(targetRect.width() / pageSize.width(), targetRect.height() / pageSize.height());
+        painter.save();
+        painter.translate(targetRect.topLeft());
+        painter.scale(scale, scale);
+        PageA4Item::paintPageNumber(&painter, QRectF(QPointF(0.0, 0.0), pageSize),
+                                    QString("%1/%2").arg(page + 1).arg(pageCount));
+        painter.restore();
     }
     
     painter.end();
@@ -493,6 +505,8 @@ bool DocumentWidget::load(const QString &sourcePath) {
             } else if (type == PageDiagramItem::Type) { //
                 PageDiagramItem* diagramItem = PageDiagramItem::fromJson(frameObject, m_data); //
                 m_graphicsScene->addItem(diagramItem); //
+            } else if (type == PageTocItem::Type) {
+                m_graphicsScene->addItem(PageTocItem::fromJson(frameObject));
             } else if (type == PageImageItem::Type) { //
                 PageImageItem *imageItem = new PageImageItem();
                 if (imageItem->fromJson(frameObject)) {
@@ -513,6 +527,11 @@ bool DocumentWidget::load(const QString &sourcePath) {
         }
     }
     for (auto item: m_graphicsScene->mathFrames()) {
+        if (item->sceneBoundingRect().bottom() > lowestY) {
+            lowestY = item->sceneBoundingRect().bottom();
+        }
+    }
+    for (auto item: m_graphicsScene->tocFrames()) {
         if (item->sceneBoundingRect().bottom() > lowestY) {
             lowestY = item->sceneBoundingRect().bottom();
         }

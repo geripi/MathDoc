@@ -41,6 +41,18 @@ public:
     int type() const override { return Type; }
     
     explicit PageTextItem(QGraphicsItem *parent = nullptr);
+    
+    enum class Style { Standard, Title, Subtitle, Heading1, Heading2, Heading3, Heading4, Heading5 };
+    Style style() const { return m_style; }
+    // Also sets the font that belongs to the style
+    void setStyle(Style style);
+    // 1 to 5 for headings, otherwise 0
+    int headingLevel() const;
+    
+    // The number is shown in front of a heading, but it is not a part of the text
+    void setNumber(const QString &number);
+    QString number() const { return m_number; }
+    
     QColor backGroundColor() { return m_backGroundColor; }
     void setBackGroundColor(QColor c) { m_backGroundColor = c; }
     // Initialize the static const member to ensure a consistent border size
@@ -83,6 +95,13 @@ private:
     // Helper to determine and set the appropriate cursor based on mouse position
     void updateHoverCursor(const QPointF &pos);
     QColor m_backGroundColor;
+    
+    Style m_style = Style::Standard;
+    QString m_number;
+    static QFont fontForStyle(Style style);
+    // For documents that were saved without styles
+    static Style styleForFont(const QFont &font);
+    void updateNumberMargin();
 
 };
 

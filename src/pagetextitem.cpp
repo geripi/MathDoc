@@ -18,6 +18,7 @@
 #include "pagetextitem.h"
 #include "pagegraphicsscene.h"
 #include <QKeyEvent>
+#include <QTextFrame>
 #include <QDebug>
 #include <QGraphicsScene> // Needed for scene bounding rect
 #include <QGraphicsSceneHoverEvent> // For QGraphicsSceneHoverEvent parameter types
@@ -39,6 +40,69 @@ PageTextItem::PageTextItem(QGraphicsItem *parent)
     setAcceptHoverEvents(true);
     
     setBackGroundColor(Qt::transparent);
+}
+
+QFont PageTextItem::fontForStyle(Style style) {
+    switch (style) {
+        case Style::Title:    return QFont("Arial", 20, QFont::Bold);
+        case Style::Subtitle: return QFont("Arial", 16, QFont::Bold);
+        case Style::Heading1: return QFont("Arial", 18, QFont::Bold);
+        case Style::Heading2: return QFont("Arial", 16, QFont::Bold);
+        case Style::Heading3: return QFont("Arial", 14, QFont::Bold);
+        case Style::Heading4: return QFont("Arial", 12, QFont::Bold);
+        case Style::Heading5: return QFont("Arial", 12, QFont::Normal, true); // Italic = true
+        case Style::Standard: break;
+    }
+    return QFont("Arial", 12, QFont::Normal);
+}
+
+PageTextItem::Style PageTextItem::styleForFont(const QFont &font) {
+    // Subtitle and Heading 2 have the same font, it is treated as Heading 2
+    for (Style style : {Style::Title, Style::Heading1, Style::Heading2, Style::Heading3, Style::Heading4, Style::Heading5}) {
+        const QFont styleFont = fontForStyle(style);
+        if (font.pointSize() == styleFont.pointSize() && font.weight() == styleFont.weight()
+            && font.italic() == styleFont.italic()) return style;
+    }
+    return Style::Standard;
+}
+
+void PageTextItem::setStyle(Style style) {
+    m_style = style;
+    setFont(fontForStyle(style));
+    if (headingLevel() == 0) m_number.clear();
+    updateNumberMargin();
+}
+
+int PageTextItem::headingLevel() const {
+    return qMax(0, static_cast<int>(m_style) - static_cast<int>(Style::Subtitle));
+}
+
+void PageTextItem::setNumber(const QString &number) {
+    if (number == m_number) return;
+    m_number = number;
+    updateNumberMargin();
+    update();
+}
+
+// Moves the text to the right to make room for the number
+void PageTextItem::updateNumberMargin() {
+    qreal margin = document()->documentMargin();
+    if (!m_number.isEmpty()) {
+        const QFontMetricsF fm(font());
+        margin += fm.horizontalAdvance(m_number) + 0.7 * fm.ascent();
+    }
+    
+    QTextFrame *root = document()->rootFrame();
+    QTextFrameFormat format = root->frameFormat();
+    if (qFuzzyCompare(format.leftMargin(), margin)) return;
+    format.setLeftMargin(margin);
+    
+    // Otherwise "undo" while editing the text would undo the margin
+    prepareGeometryChange();
+    const bool undoWasEnabled = document()->isUndoRedoEnabled();
+    document()->setUndoRedoEnabled(false);
+    root->setFrameFormat(format);
+    document()->setUndoRedoEnabled(undoWasEnabled);
 }
 
 // Override boundingRect to return a rectangle that includes the border space
@@ -205,6 +269,13 @@ void PageTextItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *opti
     painter->fillRect(textRect,m_backGroundColor);
     //painter->setBrush(oldBrush);
     QGraphicsTextItem::paint(painter, option, widget); // Call base class paint first to draw the text
+    
+    if (!m_number.isEmpty()) {
+        const qreal margin = document()->documentMargin();
+        painter->setFont(font());
+        painter->setPen(defaultTextColor());
+        painter->drawText(QPointF(margin, margin + QFontMetricsF(font()).ascent()), m_number);
+    }
 
     if (option->state & QStyle::State_Selected) {
         // Draw a selection rectangle around the item's total boundingRect (which includes the border)
@@ -222,6 +293,8 @@ QJsonObject PageTextItem::toJson() const
     frameObject["x"] = pos().x(); // Use pos() for scene coordinates
     frameObject["y"] = pos().y(); // Use pos() for scene coordinates
     frameObject["width"] = textWidth(); // Save text width
+    
+    frameObject["style"] = static_cast<int>(m_style);
     
     // Add font information
     QFont font = this->font();
@@ -268,6 +341,13 @@ PageTextItem* PageTextItem::fromJson(const QJsonObject& frameObject, QGraphicsIt
     if (frameObject.contains("fontItalic")) font.setItalic(frameObject["fontItalic"].toBool());
     if (frameObject.contains("fontUnderline")) font.setUnderline(frameObject["fontUnderline"].toBool());
     item->setFont(font);
+    
+    const int style = frameObject["style"].toInt(-1);
+    if (style >= static_cast<int>(Style::Standard) && style <= static_cast<int>(Style::Heading5)) {
+        item->m_style = static_cast<Style>(style);
+    } else {
+        item->m_style = styleForFont(font);
+    }
     
     // Load text color
     if (frameObject.contains("textColorR") && frameObject.contains("textColorG") &&

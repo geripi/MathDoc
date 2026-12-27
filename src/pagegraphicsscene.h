@@ -33,6 +33,7 @@
 #include "pagemathitem.h"
 #include "pagediagramitem.h"
 #include "pageimageitem.h"
+#include "pagetocitem.h"
 #include "pageA4item.h"
 #include "data.h"
 
@@ -56,12 +57,14 @@ public:
     void insertMathFrame();
     void insertDiagramFrame();
     void insertImageFrame();
+    void insertTableOfContents();
     void insertFrames(const QList<QGraphicsItem*> &copiedItems);
     void clearContent();
     QList<PageTextItem*> textFrames() const;
     QList<PageMathItem*> mathFrames() const;
     QList<PageDiagramItem*> diagramFrames() const;
     QList<PageImageItem*> imageFrames() const;
+    QList<PageTocItem*> tocFrames() const;
     PageTextItem* addTextFrame(const QString &text = QString(), const QPointF &pos = QPointF());
     PageMathItem* addMathFrame(const QPointF &pos = QPointF());
     PageDiagramItem* addDiagramFrame(const QPointF &pos = QPointF());
@@ -70,6 +73,9 @@ public:
     void removeItem(QGraphicsItem *item);
     void addItem(QGraphicsItem *item);
     MainWindow *getMainWindow() { return m_MainWindow; }
+    
+    // Updates the numbers of the headings, all tables of contents and the page numbers
+    void updateNumbering();
     
     // Shows or hides the grid, depending on whether items snap to it
     void updateGrid();
@@ -95,6 +101,7 @@ public slots:
     
 protected:
     void mousePressEvent(QGraphicsSceneMouseEvent *mouseEvent) override;
+    void mouseReleaseEvent(QGraphicsSceneMouseEvent *mouseEvent) override;
     void keyPressEvent(QKeyEvent *keyEvent) override;
     // Override focus event handlers for the scene
     void focusInEvent(QFocusEvent *event) override;
