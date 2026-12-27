@@ -746,7 +746,8 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
             for (QGraphicsItem* item : items()) { // Assuming you have or will add textFrames() helper
                 // Check if the item's top is below or at the original cursor Y position.
                 // A small tolerance (e.g., -1) might be needed for floating point precision.
-                if(!itemIsPageA4Item(item) && !itemIsMathLeafItem(item)) {
+                // Child items (e.g. the titles of a diagram) move together with their parent.
+                if(!itemIsPageA4Item(item) && !item->parentItem()) {
                     qDebug() << "PageGraphicsScene::keyPressEvent: downshifting item " << item;
                     if (item->sceneBoundingRect().top() >= currentCursorPos.y() - 1) {
                         item->setPos(item->pos().x(), item->pos().y() + lineStep());
