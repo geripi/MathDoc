@@ -448,6 +448,10 @@ void MathEditConditionalFunc::fromJson(const QJsonObject& object) {
             MathEdit* child = MathEditFactory::fromJsonFact(value.toObject(), getData(), getParentPageMathItem(), this);
             if (child) { m_exprList.append(child); }
         }
+        // Every line needs a condition and an expression, and there has to be at least one line
+        const qsizetype lines = qMax(qsizetype(1), qMax(m_boolList.size(), m_exprList.size()));
+        while (m_boolList.size() < lines) m_boolList.append(new MathEdit(getData(), getParentPageMathItem(), this));
+        while (m_exprList.size() < lines) m_exprList.append(new MathEdit(getData(), getParentPageMathItem(), this));
     } else {
         qDebug() << "MathLeafEdit::fromJson: Error on loading object!";
     }

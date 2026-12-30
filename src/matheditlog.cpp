@@ -111,7 +111,7 @@ void MathEditLog::paint(QPainter* painter, const QStyleOptionGraphicsItem* optio
         }
     }
     
-    QString normStr = m_content.first(m_content.length()-1);
+    QString normStr = m_content.first(qMax(qsizetype(0), m_content.length()-1));
     qreal textW = textWidth(normStr);
     QColor textColor = Qt::darkBlue;
     painter->setPen(QPen(textColor, 1, Qt::SolidLine));
@@ -187,7 +187,7 @@ void MathEditLog::keyPressEvent(QKeyEvent* event)
     QString charToInsert = event->text();
     int eventKey = event->key();
     
-    if (functionCharacters.contains(charToInsert)) {
+    if (functionCharacters.contains(charToInsert) && charToInsert != "") {
         QString testStr = m_content;
         testStr.remove("(");
         testStr.insert(m_cursorPos, charToInsert);

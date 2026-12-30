@@ -160,7 +160,7 @@ void MathEditVariable::compute(const MathVariable& boolMask) {
     
     QString tmpStr = getContent();
     qreal sign = 1;
-    if (tmpStr.at(0) == QChar('-')) {
+    if (tmpStr.startsWith('-')) {
         tmpStr.remove(0,1);
         sign = -1;
     }

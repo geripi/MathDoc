@@ -74,6 +74,8 @@ public:
     virtual QJsonObject toJson() const; //
     virtual void fromJson(const QJsonObject& object); //
     virtual void addContItem(MathEdit *me) { m_contItems.append(me); }
+    // Every child needs exactly one '#' in the content. Files can violate this.
+    void matchPlaceholdersToChildren();
     
     virtual bool hasDescendantFocus() const;
     bool isEmpty() const;

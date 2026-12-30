@@ -135,16 +135,12 @@ qDebug() << "MathEditFactory::fromJsonFact, edit->getContent() = " << edit->getC
         if (edit->typeStr(edit->type()) == "MELog") {
             qDebug() << "MELog";
         }
-        if (!value.isObject()) {
-            qWarning() << "MathEditFactory: childItems contains a value which is not an object.";
-            continue;
-        }
-        
         MathEdit* child = fromJsonFact(value.toObject(), data, parentPageMathItem, edit);
         
-        if (child) {
-            edit->addContItem(child);
-        }
+        // An empty variable keeps the place of a child that could not be loaded
+        if (!child) child = new MathEditVariable( data, parentPageMathItem, edit);
+        edit->addContItem(child);
     }
+    edit->matchPlaceholdersToChildren();
     
 }

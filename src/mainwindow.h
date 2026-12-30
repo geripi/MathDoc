@@ -33,6 +33,8 @@
 #include <QColorDialog> // Required for QColorDialog
 #include <QDockWidget>
 #include <QTextEdit>
+#include <QPointer>
+#include <QJsonObject>
 
 #include "mditabbeddocumentarea.h" // Include our custom MDI sub-window
 #include "documentwidget.h" // Required to access DocumentWidget
@@ -55,7 +57,6 @@ public:
     bool showMathWarnings() const { return m_showMathWarnings; }
     bool showMathStructure() const { return m_showMathStructure; }
     bool snapToGrid() const { return m_snapToGrid; }
-    void clearCopiedItemsList() { m_copiedItems.clear(); }
     
 public slots:
     // Slot to update the UI (menu/toolbar actions) based on the active MDI sub-window.
@@ -116,11 +117,11 @@ private:
     QMdiArea *m_mdiArea = nullptr; // The MDI area that manages sub-windows
     bool m_canClose = false;
     bool m_allDocumentsClosed = true;
-    PageTextItem *m_focusedTextItem = nullptr;
+    QPointer<PageTextItem> m_focusedTextItem; // The item can be deleted while the format menu is closed
     bool m_showMathWarnings = true;
     bool m_showMathStructure = false;
     bool m_snapToGrid = false;
-    QList<QGraphicsItem*> m_copiedItems;
+    QList<QJsonObject> m_copiedItems; // Independent of the original items, which can be deleted
     
     // Actions for menu and toolbar
     QAction *m_newWindowAct = nullptr;

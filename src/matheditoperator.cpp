@@ -62,6 +62,7 @@ void MathEditOperator::keyPressEvent(QKeyEvent* event)
                 if (charToInsert == ":") charToInsert = ":=";
                 m_content.clear();
                 m_content.append(charToInsert);
+                m_cursorPos = m_content.length();
                 emit getParentPageMathItem()->itemDataChanged();
              } else {
             MathEdit* pa = qobject_cast<MathEdit*>(parentObject());

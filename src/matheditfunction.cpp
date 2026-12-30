@@ -100,7 +100,7 @@ void MathEditFunction::paint(QPainter* painter, const QStyleOptionGraphicsItem* 
         }
     }
     
-    QString normStr = m_content.first(m_content.length()-1);
+    QString normStr = m_content.first(qMax(qsizetype(0), m_content.length()-1));
     qreal textW = textWidth(normStr);
     QColor textColor = Qt::darkBlue;
     painter->setPen(QPen(textColor, 1, Qt::SolidLine));

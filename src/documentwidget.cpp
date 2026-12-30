@@ -550,15 +550,7 @@ bool DocumentWidget::load(const QString &sourcePath) {
     
     // --- Page Creation (Bottom) - After loading all items ---
     // Calculate how many pages are required to contain the lowest item.
-    QSizeF pageSizePx = m_graphicsScene->pageSizePx();
-    int requiredPages = std::clamp(qCeil(lowestY / pageSizePx.height()), 1, 2000);
-    
-    // Ensure at least one page is present if content exists but doesn't fill a full page
-    if (requiredPages == 0 && lowestY > 0) {
-        requiredPages = 1;
-    } else if (lowestY <= 0) { // If no items loaded or lowestY is zero/negative, ensure at least one page is there.
-        requiredPages = 1; // Always have at least one page
-    }
+    const int requiredPages = m_graphicsScene->requiredPageCount(lowestY);
     
     // Add new pages until the scene has enough pages to contain all loaded items.
     while (m_graphicsScene->pageCount() < requiredPages) {

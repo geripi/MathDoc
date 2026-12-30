@@ -489,11 +489,13 @@ QVector<qreal> PageDiagramItem::generateSubTicks(const QVector<qreal> &ticks, bo
     
     const qreal subSpacing = (ticks[1] - ticks[0]) / divisions;
     // Generate subticks below the main ticks
-    qreal subtick = minimum - subSpacing;
+    // There are always less than "divisions" of them. Counting them avoids an endless loop
+    // if the values are so large that adding subSpacing does not change them.
     qreal border = isXAxis? m_xMin: m_yMin;
-    while (subtick > border) {
+    for (int j = 1; j < divisions; ++j) {
+        const qreal subtick = minimum - j * subSpacing;
+        if (subtick <= border) break;
         subTicks.append(subtick);
-        subtick -= subSpacing;
     }
     // Generate subticks between each pair of main ticks.
     for (int i = 0; i < ticks.size() - 1; ++i) {
@@ -507,11 +509,11 @@ QVector<qreal> PageDiagramItem::generateSubTicks(const QVector<qreal> &ticks, bo
         }
     }
     // Generate subticks above the main ticks
-    subtick = maximum + subSpacing;
     border = isXAxis? m_xMax: m_yMax;
-    while (subtick < border) {
+    for (int j = 1; j < divisions; ++j) {
+        const qreal subtick = maximum + j * subSpacing;
+        if (subtick >= border) break;
         subTicks.append(subtick);
-        subtick += subSpacing;
     }
     
     return subTicks;

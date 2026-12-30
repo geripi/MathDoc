@@ -11,3 +11,7 @@ build/
 
 *.mad
 
+# Release files
+MathDoc-*.zip
+MathDoc-*.appimage
+MathDoc-*.AppImage

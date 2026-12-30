@@ -257,6 +257,9 @@ void MainWindow::createMenus() {
     formatMenu->addSeparator();
     formatMenu->addAction(m_changeFontColorAct);
     formatMenu->addAction(m_changeBackgroundColorAct);
+    // Same as for the format list in the toolbar, see createToolBar()
+    connect(formatMenu, &QMenu::aboutToShow, this, [this](){
+            m_focusedTextItem = activeTextItem(); });
     
     QMenu *windowMenu = menuBar()->addMenu(tr("&Window"));
     windowMenu->addAction(m_tileAct);
@@ -275,7 +278,7 @@ void MainWindow::createMenus() {
 // Creates the tool bar.
 void MainWindow::createToolBar() {
     QScreen *screen = QGuiApplication::primaryScreen();
-    int screenHeight = screen->availableGeometry().height();
+    int screenHeight = screen ? screen->availableGeometry().height() : 1080;
     
     int iconPixels = static_cast<int>(screenHeight * 0.04);
     
@@ -895,9 +898,9 @@ void MainWindow::copySelectedItems() {
     
     if (!activeDocument) return;
     
-    QGraphicsScene* scene = activeDocument->graphicsView()->scene();
-    m_copiedItems = scene->selectedItems();
-    
+    PageGraphicsScene* scene = dynamic_cast<PageGraphicsScene*>( activeDocument->graphicsView()->scene() );
+    if (!scene) return;
+    m_copiedItems = scene->selectedFramesToJson();
 }
 
 void MainWindow::pasteItems() {
@@ -907,6 +910,7 @@ void MainWindow::pasteItems() {
     if (!activeDocument) return;
     
     PageGraphicsScene* scene = dynamic_cast<PageGraphicsScene*>( activeDocument->graphicsView()->scene() );
+    if (!scene) return;
     scene->insertFrames(m_copiedItems);
     scene->compute();
 }

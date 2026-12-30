@@ -316,6 +316,21 @@ void MathEdit::fromJson(const QJsonObject& object) {
     }
 }
 
+void MathEdit::matchPlaceholdersToChildren() {
+    const qsizetype childCount = m_contItems.size();
+    qsizetype placeholders = 0;
+    QString content;
+    for (QChar c: std::as_const(m_content)) {
+        if (c == '#' && ++placeholders > childCount) continue;
+        content.append(c);
+    }
+    if (placeholders == childCount) return;
+    
+    qWarning() << "MathEdit: content" << m_content << "does not match" << childCount << "children.";
+    if (placeholders < childCount) content.append(QString(childCount - placeholders, '#'));
+    m_content = content;
+}
+
 void MathEdit::cleanContent() {
     for(MathEdit *child: m_contItems) {
         child->cleanContent();
@@ -465,7 +480,7 @@ void MathEdit::compute(const MathVariable& boolMask) {
         while (mathExpression.length()>2 && pos < mathExpression.length()-1) {
             bool evaluated = false;
             if (mathExpression.at(pos)->type() == MEOperator &&
-                (mathExpression.at(pos)->getContent() == "+" || mathExpression.at(1)->getContent() == "-")) {
+                (mathExpression.at(pos)->getContent() == "+" || mathExpression.at(pos)->getContent() == "-")) {
                 if (pos < mathExpression.length()-1) {
                     if (mathExpression.at(pos-1)->type() != MEOperator && mathExpression.at(pos+1)->type() != MEOperator) {
                         MathEdit *tempME = MathEditCreateNew::newMathEdit(QString(""), MEConstant, getData(), getParentPageMathItem(), this);
@@ -905,7 +920,7 @@ void MathEdit::keyPressEvent(QKeyEvent* event)
                     QList<MathEdit*> selList = m_contItems.mid(listBegin, listLen);
                     m_content.remove(m_selectBegin, m_selectEnd - m_selectBegin);
                     m_contItems.remove(listBegin, listLen);
-                    setCursorTo(getCursorPos() -1);
+                    m_cursorPos = m_selectBegin;
                     newChild = createNewItem("", MEFraction);
                     newChild->insertTextAt(0,selStr);
                     newChild->insertItemsAt(0,selList);
@@ -1059,7 +1074,8 @@ QString MathEdit::getChunkAt(int64_t pos) {
     if (pos < 0 || pos > s.size()) return QString();
     
     // abc#def
-    const qsizetype separatorBefore = s.lastIndexOf('#', pos - 1);
+    // lastIndexOf() with -1 would start at the end of the string
+    const qsizetype separatorBefore = (pos > 0) ? s.lastIndexOf('#', pos - 1) : -1;
     const qsizetype separatorAfter  = s.indexOf('#', pos);
     
     const qsizetype start = separatorBefore + 1;
@@ -1076,8 +1092,7 @@ int64_t MathEdit::getChunkStart(int64_t pos) {
     const QString s = m_content;
     if (pos < 0 || pos > s.size()) return -1;
     
-    const int64_t start = s.lastIndexOf('#', pos - 1) + 1;
-    return start;
+    return (pos > 0) ? s.lastIndexOf('#', pos - 1) + 1 : 0;
 }
 
 bool MathEdit::processAllContent() {
@@ -1106,7 +1121,11 @@ bool MathEdit::processContent(int64_t selBegin, int64_t selEnd) {
         int chunkTyp = static_cast<int>(getChunkType(chunk));
         if (!chunkTyp) chunkTyp = MEVariable;
         
-        int64_t selB = selBegin, selE = selEnd, selAnc = m_selectAnchor;
+        int64_t selB = selBegin, selE = selEnd - (chunk.length() - 1), selAnc = m_selectAnchor;
+        // The chunk is replaced by one '#', the cursor stays next to the same item
+        int64_t cursor = m_cursorPos;
+        if (cursor >= chunkEnd) cursor -= chunk.length() - 1;
+        else if (cursor > chunkBegin) cursor = chunkBegin + 1;
         //MathEdit *cME = createNewItem(chunk, MEVariable);
         MathEdit *cME = MathEditCreateNew::newMathEdit(chunk, chunkTyp, m_data, m_parentPageMathItem, this);
         if (cME) {
@@ -1114,14 +1133,13 @@ bool MathEdit::processContent(int64_t selBegin, int64_t selEnd) {
             cME->updateBoundingRect();
             insertTextAt(chunkBegin,"#");
             m_content.remove(chunkBegin+1, chunk.length());
-            setCursorTo(getCursorPos() - chunk.length() + 1);
+            m_cursorPos = cursor;
         } else {
             isOK = false;
             return isOK;
         }
         selBegin = selB; selEnd = selE;
         if (isSelectionToBeProcessed) { m_selectBegin = selB; m_selectEnd = selE; m_selectAnchor = selAnc; }
-        selEnd -= chunk.length() - 1;
         if (i <= 0) break;
     }
     
@@ -1273,8 +1291,12 @@ MathEdit* MathEdit::createNewItem(QString s, int type) {
 }
 
 MathEdit* MathEdit::createNewVariableAndItem(QString s, int type) {
-    QString chunk = getCurrentChunk();
+    // Only the text before the cursor becomes the variable, the rest stays behind the new item
     int64_t chunkStart = getChunkStart(m_cursorPos);
+    QString chunk = m_content.mid(chunkStart, m_cursorPos - chunkStart);
+    // Remove the text first, because insertText() changes it if it ends with a backslash
+    m_content.remove(chunkStart, chunk.length());
+    m_cursorPos = chunkStart;
     
     MathEdit *cI = MathEditCreateNew::newMathEdit(chunk, MEVariable, m_data, m_parentPageMathItem, this);
     insertItem(cI);
@@ -1284,9 +1306,7 @@ MathEdit* MathEdit::createNewVariableAndItem(QString s, int type) {
     insertItem(cO);
     insertText("#");
     
-    m_content.remove(chunkStart, chunk.length());
-    m_cursorPos = chunkStart;
-    cI->initialize(); cO->initialize();;
+    cI->initialize(); cO->initialize();
     setFocus();
     setCursorRightOf(cO);
     return cO;

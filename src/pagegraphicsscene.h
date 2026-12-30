@@ -46,6 +46,7 @@ class PageGraphicsScene : public QGraphicsScene
 
 public:
     static const qreal LINE_HEIGHT; // Declare the static const for line height
+    static constexpr int MAX_PAGES = 2000;
     explicit PageGraphicsScene(MainWindow *mainWindow, Data *d, QObject *parent = nullptr);
 
     void addA4Page();
@@ -58,7 +59,10 @@ public:
     void insertDiagramFrame();
     void insertImageFrame();
     void insertTableOfContents();
-    void insertFrames(const QList<QGraphicsItem*> &copiedItems);
+    QList<QJsonObject> selectedFramesToJson() const;
+    void insertFrames(const QList<QJsonObject> &copiedItems);
+    // Number of pages needed to contain the y coordinate, limited to MAX_PAGES
+    int requiredPageCount(qreal lowestY) const;
     void clearContent();
     QList<PageTextItem*> textFrames() const;
     QList<PageMathItem*> mathFrames() const;

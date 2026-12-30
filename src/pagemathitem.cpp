@@ -174,7 +174,12 @@ PageMathItem* PageMathItem::fromJson(const QJsonObject& json, Data* d, QGraphics
     QJsonObject mathEditObject = json["MathEdit"].toObject();
     
     // Create the complete MathEdit tree using the factory.
-    MathEdit* mathEdit = MathEditFactory::fromJsonFact(mathEditObject, d, item, item);
+    // The root always has to be a plain MathEdit, the other types need a MathEdit as parent.
+    MathEdit* mathEdit = nullptr;
+    if (mathEditObject["type"].toInt() == MathEdit::MEBase)
+        mathEdit = MathEditFactory::fromJsonFact(mathEditObject, d, item, item);
+    else
+        qWarning() << "PageMathItem::fromJson: Invalid root object, the formula stays empty.";
     
     if (mathEdit)
     {
@@ -325,7 +330,11 @@ void PageMathItem::compute() {
         
     m_ErrorMessageList.clear();
     m_WarningMessageList.clear();
-    rootMathLeaf()->compute();
+    try {
+        rootMathLeaf()->compute();
+    } catch (const std::exception &e) {
+        addErrorMessage(QString("ERROR: ") + e.what());
+    }
     
     m_isComputing = false;
 }

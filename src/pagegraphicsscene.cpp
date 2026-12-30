@@ -328,6 +328,12 @@ int PageGraphicsScene::pageCount() const
     return static_cast<int>(m_pages.count());
 }
 
+int PageGraphicsScene::requiredPageCount(qreal lowestY) const
+{
+    // Limited before the conversion, because very large numbers do not fit into an int
+    return static_cast<int>(std::clamp<qreal>(std::ceil(lowestY / pageSizePx().height()), 1.0, MAX_PAGES));
+}
+
 void PageGraphicsScene::setCursorPosition(const QPointF &pos)
 {
     bool cursorOnPage = false; // Flag to track if cursor is on any page
@@ -412,9 +418,6 @@ void PageGraphicsScene::addItem(QGraphicsItem *item) {
 
 // Override removeItem to disconnect from removed PageTextItem's signals
 void PageGraphicsScene::removeItem(QGraphicsItem *item) {
-    // Once we delete something, the objects may no longer be accessible for inserting.
-    m_MainWindow->clearCopiedItemsList();
-    
     if (PageTextItem *textItem = qgraphicsitem_cast<PageTextItem*>(item)) {
         disconnect(textItem, &PageTextItem::itemDataChanged,
                    this, &PageGraphicsScene::documentContentItemsChanged);
@@ -638,6 +641,7 @@ PageMathItem* PageGraphicsScene::addMathFrame(const QPointF &pos) {
 // Implementation of addDiagramFrame for external use (e.g., loading from file)
 PageDiagramItem* PageGraphicsScene::addDiagramFrame(const QPointF &pos) {
     PageDiagramItem *diagramItem = new PageDiagramItem(m_data);
+    diagramItem->initTitles();
     diagramItem->setPos(pos);
     addItem(diagramItem);
     qDebug() << "PageGraphicsScene::addDiagramFrame: Added diagram frame via public method at" << pos;
@@ -851,14 +855,7 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
             
             // Add new pages if required to accommodate the new lowest position
             int currentPageCount = pageCount();
-            int requiredPages = qCeil(effectiveLowestY / pageSize.height());
-            
-            // Ensure at least one page is present if content exists but doesn't fill a full page
-            if (requiredPages == 0 && effectiveLowestY > 0) {
-                requiredPages = 1;
-            } else if (effectiveLowestY <= 0) { // No items, or all moved up out of view
-                requiredPages = currentPageCount; // Don't reduce page count
-            }
+            const int requiredPages = requiredPageCount(effectiveLowestY);
             
             while (currentPageCount < requiredPages) {
                 addA4Page(); // Call your scene's method to add a new page.
@@ -889,84 +886,63 @@ void PageGraphicsScene::keyPressEvent(QKeyEvent *keyEvent) {
     QGraphicsScene::keyPressEvent(keyEvent); // Pass to base class for other interactions
 }
 
-void PageGraphicsScene::insertFrames(const QList<QGraphicsItem*> &copiedItems) {
-    QList<QGraphicsItem*> newItems;
-    
+QList<QJsonObject> PageGraphicsScene::selectedFramesToJson() const {
+    QList<QJsonObject> frames;
+    for (QGraphicsItem *item : selectedItems()) {
+        if (item->parentItem()) continue; // Child items are contained in the json of their parent
+        
+        if (auto *textItem = qgraphicsitem_cast<PageTextItem*>(item)) frames.append(textItem->toJson());
+        else if (auto *mathItem = qgraphicsitem_cast<PageMathItem*>(item)) frames.append(mathItem->toJson());
+        else if (auto *diagramItem = qgraphicsitem_cast<PageDiagramItem*>(item)) frames.append(diagramItem->toJson());
+        else if (auto *imageItem = qgraphicsitem_cast<PageImageItem*>(item)) frames.append(imageItem->toJson());
+        else if (auto *tocItem = qgraphicsitem_cast<PageTocItem*>(item)) frames.append(tocItem->toJson());
+    }
+    return frames;
+}
+
+void PageGraphicsScene::insertFrames(const QList<QJsonObject> &copiedItems) {
     qreal minX = std::numeric_limits<qreal>::max(),
           minY = std::numeric_limits<qreal>::max();
           
-    for (QGraphicsItem *item : copiedItems) {
-        if (!item) continue;
-        if (item->pos().x()<minX) minX = item->pos().x();
-        if (item->pos().y()<minY) minY = item->pos().y();
+    for (const QJsonObject &object : copiedItems) {
+        minX = qMin(minX, object["x"].toDouble());
+        minY = qMin(minY, object["y"].toDouble());
     }
     
-    qreal xShift = m_cursorItem->pos().x() - minX;
-    qreal yShift = m_cursorItem->pos().y() - minY;
+    const QPointF shift = m_cursorItem->pos() - QPointF(minX, minY);
     
-    for (QGraphicsItem *item : copiedItems) {
-        if (!item) continue;
-        
-        const int type = item->type();
+    for (const QJsonObject &object : copiedItems) {
+        const int type = object["type"].toInt();
         
         if (type == PageTextItem::Type) {
-            PageTextItem *original = qgraphicsitem_cast<PageTextItem *>(item);
-            if (!original) continue;
-            QJsonObject object = original->toJson();
             PageTextItem *copy = PageTextItem::fromJson(object);
-            if (!copy) continue;
             addItem(copy);
-            copy->setPos(copy->pos().x() + xShift, copy->pos().y() + yShift);
-            newItems.append(copy);
+            copy->setPos(copy->pos() + shift);
         } else if (type == PageMathItem::Type) {
-            PageMathItem *original = qgraphicsitem_cast<PageMathItem *>(item);
-            if (!original) continue;
-            if (original->getIsInDiagramTitle()) continue; // units in diagram titles are taken care of from within json
-            QJsonObject object = original->toJson();
             PageMathItem *copy = PageMathItem::fromJson(object, m_data);
-            if (!copy) continue;
             addItem(copy);
-            copy->setPos(copy->pos().x() + xShift, copy->pos().y() + yShift);
+            copy->setPos(copy->pos() + shift);
             copy->updateLayout();
-            newItems.append(copy);
         } else if (type == PageDiagramItem::Type) {
-            PageDiagramItem *original = qgraphicsitem_cast<PageDiagramItem *>(item);
-            if (!original) continue;
-            QJsonObject object = original->toJson();
             PageDiagramItem *copy = PageDiagramItem::fromJson(object, m_data);
-            if (!copy) continue;
             addItem(copy);
-            copy->setPos(copy->pos().x() + xShift, copy->pos().y() + yShift);
-            newItems.append(copy);
-        }
-        else if (type == PageImageItem::Type)
-        {
-            PageImageItem *original = qgraphicsitem_cast<PageImageItem *>(item);
-            if (!original) continue;
-            QJsonObject object = original->toJson();
+            copy->setPos(copy->pos() + shift);
+        } else if (type == PageImageItem::Type) {
             PageImageItem *copy = new PageImageItem();
             if (!copy->fromJson(object)) {
                 delete copy;
                 continue;
             }
             addItem(copy);
-            copy->setPos(copy->pos().x() + xShift, copy->pos().y() + yShift);
-            newItems.append(copy);
+            copy->setPos(copy->pos() + shift);
         } else if (type == PageTocItem::Type) {
-            PageTocItem *copy = PageTocItem::fromJson(static_cast<PageTocItem*>(item)->toJson());
+            PageTocItem *copy = PageTocItem::fromJson(object);
             addItem(copy);
-            copy->setPos(copy->pos().x() + xShift, copy->pos().y() + yShift);
-            newItems.append(copy);
+            copy->setPos(copy->pos() + shift);
         }
     }
     
-    // Replace selection with the newly created copies.
     clearSelection();
-    /*
-    for (QGraphicsItem *item : newItems) {
-        item->setSelected(true);
-    }
-    */
 }
 
 // Handle scene gaining focus
@@ -1054,34 +1030,37 @@ void PageGraphicsScene::compute() {
 qDebug() << "PageGraphicsScene::compute: Starting computation of whole document.";
     m_data->clear(); // delete all previous calculations
     QList<PageMathItem*> temporaryNotComputed;
+    bool dataChanged = false; // Items with errors can only succeed if there is new data
     for (PageMathItem* item: mathFrames()) {
         // Before computing a new item, try all the previos items that had an error if they compute now:
-        for(int64_t i = temporaryNotComputed.length()-1; i >=0; i--) {
-            PageMathItem* retryItem = temporaryNotComputed.at(i);
-            Data *tmpData = new Data();
-            tmpData->deepCopy(m_data); // cash the m_data if the item computation fails
-            
-            retryItem->compute();
-            if (!retryItem->hasErrorMessages()) {
-                temporaryNotComputed.removeAt(i);
-            } else {
-                m_data->deepCopy(tmpData); // reset the m_data to the cashed state
+        if (dataChanged) {
+            dataChanged = false;
+            for(int64_t i = temporaryNotComputed.length()-1; i >=0; i--) {
+                PageMathItem* retryItem = temporaryNotComputed.at(i);
+                const QMap<QString, MathVariable> savedData = m_data->getAllVariables();
+                
+                retryItem->compute();
+                if (!retryItem->hasErrorMessages()) {
+                    temporaryNotComputed.removeAt(i);
+                    dataChanged = true;
+                } else {
+                    m_data->setAllVariables(savedData);
+                }
             }
-            delete tmpData;
         }
         
         // Compute new item:
-        Data *tmpData = new Data();
-        tmpData->deepCopy(m_data); // cash the m_data if the item computation fails
+        const QMap<QString, MathVariable> savedData = m_data->getAllVariables();
         
         item->compute();
         
         // if the new item had an error when computing, add it to the list of items to try again:
         if (item->hasErrorMessages()) {
             temporaryNotComputed.append(item);
-            m_data->deepCopy(tmpData); // reset the m_data to the cashed state
+            m_data->setAllVariables(savedData);
+        } else {
+            dataChanged = true;
         }
-        delete tmpData;
     }
     
     // After all items have been computed once, there may be items left

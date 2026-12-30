@@ -141,6 +141,14 @@ bool MdiTabbedDocumentArea::saveCurrentDocumentAs() {
     // Ensure the file has a .mad extension if not provided
     if (!fileName.toLower().endsWith(".mad")) {
         fileName += ".mad";
+        // The file dialog only asked about the name without the extension
+        if (QFileInfo::exists(fileName)
+            && QMessageBox::question(this, "MathDoc",
+                                     QString("The file \"%1\" already exists.\nDo you want to replace it?")
+                                         .arg(QFileInfo(fileName).fileName()),
+                                     QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+            return false;
+        }
     }
     
     const QString oldPath = currentDoc->filePath();
@@ -169,7 +177,7 @@ bool MdiTabbedDocumentArea::exportCurrentDocumentAsPDF() {
     if (initialPath.isEmpty() || initialPath == "Untitled.mad") {
         qDebug() << "MdiTabbedDocumentArea exportCurrentDocumentAsPDF: Current document has no name yet.";
         saveCurrentDocumentAs();
-        //return false;
+        if (currentDoc->filePath().isEmpty()) return false; // Without a name there is no place for the PDF
     }
     
     /*QString pdfPath = currentDoc->filePath();
